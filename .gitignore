@@ -6,3 +6,21 @@ serviceAccountKey.json
 eAccountkey.json
 *.pem
 *.key
+
+# Scratch & test scripts
+test_*.js
+cleanup_*.js
+inspect_*.js
+analyze_*.js
+verify_*.js
+list_*.js
+execute_*.js
+
+# Local database backups & dumps
+*.json.bak
+*.bak
+*_backup*.json
+*.pre_cleanup.json
+data_backup*.json
+production_backup*.json
+test_data_analysis.json
