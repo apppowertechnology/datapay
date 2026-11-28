@@ -71,11 +71,40 @@ app.use('/api/events', require('./routes/events'));
 app.use('/api/webhook', require('./routes/webhook'));
 app.use('/webhook', require('./routes/webhook')); // Allow webhooks at /webhook or /api/webhook
 app.use('/api/support', require('./routes/support'));
+app.use('/api/referrals', require('./routes/referrals'));
+app.use('/referrals', require('./routes/referrals'));
 const adminRouter = require('./routes/admin');
 app.use('/api/admin', adminRouter);
 // Direct aliases for financial summary to prevent 404 or HTML fallback
 app.get(['/api/financial-summary', '/api/financial_summary', '/admin/financial-summary', '/admin/financial_summary'], (req, res, next) => {
   req.url = '/financial-summary';
+  adminRouter(req, res, next);
+});
+
+// Direct aliases for OTP financials & audit to prevent 404 or HTML fallback
+app.get([
+  '/api/otp-financials',
+  '/api/otp_financials',
+  '/api/otp-profit',
+  '/api/otp_profit',
+  '/api/otp-audit',
+  '/api/otp_audit',
+  '/api/otp',
+  '/admin/otp-financials',
+  '/admin/otp_financials',
+  '/admin/otp-profit',
+  '/admin/otp_profit',
+  '/admin/otp-audit',
+  '/admin/otp_audit',
+  '/admin/otp'
+], (req, res, next) => {
+  req.url = '/otp-financials';
+  adminRouter(req, res, next);
+});
+
+// Direct aliases for referral overview to prevent 404
+app.get(['/api/admin-referrals', '/admin/referrals', '/api/referrals-admin'], (req, res, next) => {
+  req.url = '/referrals';
   adminRouter(req, res, next);
 });
 
@@ -182,6 +211,14 @@ async function startServer() {
       startPaymentReconciliationWorker();
     } catch (workerErr) {
       console.error('[Payment Reconciliation Worker] Failed to start:', workerErr.message);
+    }
+
+    // Initialize Strowallet Virtual Account Suspension State
+    try {
+      const { syncWithDatabase } = require('./services/virtualAccountSuspension');
+      await syncWithDatabase(db);
+    } catch (vaErr) {
+      console.warn('[Server Startup] Virtual Account Suspension sync warning:', vaErr.message);
     }
   } catch (err) {
     console.error(`[Server Startup] Firebase initialization FAILED: ${err.message}`);

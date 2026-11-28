@@ -2,6 +2,7 @@ const { initializeApp, cert } = require('firebase-admin/app');
 const { getDatabase } = require('firebase-admin/database');
 const path = require('path');
 const fs = require('fs');
+const { v4: uuidv4 } = require('uuid');
 
 const DEFAULT_DATABASE_URL = 'https://strictwallet-b8418-default-rtdb.firebaseio.com/';
 const DB_TIMEOUT_MS = parseInt(process.env.FIREBASE_TIMEOUT_MS, 10) || 15000;
@@ -219,6 +220,31 @@ function normalizeUserRecord(user) {
     if (!user.lastName) user.lastName = parts.slice(1).join(' ') || user.firstName;
   }
   return user;
+}
+
+// In-memory per-user lock map to serialize immediate OTP recovery attempts and guarantee idempotency (Requirement 8 & 9)
+const immediateRecoveryLocks = new Map();
+
+async function withImmediateRecoveryLock(userId, fn) {
+  const currentLock = immediateRecoveryLocks.get(userId);
+  if (currentLock) {
+    try {
+      await currentLock;
+    } catch (_) { }
+  }
+
+  const recoveryPromise = (async () => {
+    try {
+      return await fn();
+    } finally {
+      if (immediateRecoveryLocks.get(userId) === recoveryPromise) {
+        immediateRecoveryLocks.delete(userId);
+      }
+    }
+  })();
+
+  immediateRecoveryLocks.set(userId, recoveryPromise);
+  return await recoveryPromise;
 }
 
 const db = {
@@ -441,8 +467,13 @@ const db = {
   /**
    * Atomically increment user wallet balance using Firebase Realtime Database transaction.
    * Prevents race conditions and duplicate concurrent increments.
+   * Automatic ₦20 OTP Debt Recovery:
+   * Whenever a customer with outstanding OTP debt receives funds (deposit),
+   * recovers outstanding charges in chronological order (oldest first).
+   * Supports partial recovery without creating negative wallet balances.
+   * Creates customer-visible wallet debit transaction(s) with description 'OTP Code' and type 'Debit'.
    */
-  async atomicCreditUserWallet(userId, creditAmount) {
+  async atomicCreditUserWallet(userId, creditAmount, options = {}) {
     if (!userId || isNaN(parseFloat(creditAmount)) || parseFloat(creditAmount) <= 0) {
       throw new Error('Valid userId and positive creditAmount required for atomic wallet credit');
     }
@@ -450,16 +481,84 @@ const db = {
     const numCredit = Math.round(parseFloat(creditAmount) * 100) / 100;
     const userRef = dbRef.child(`users/${userId}`);
 
+    // If this is a deposit, query user's outstanding OTP debts in chronological order (oldest first)
+    let outstandingDebts = [];
+    if (options.isDeposit) {
+      try {
+        const userSnap = await executeWithRetry(() => userRef.once('value'));
+        const existingUser = userSnap.val();
+        if (existingUser) {
+          outstandingDebts = await this.getOutstandingOtpTransactions(userId, existingUser.phone);
+        }
+      } catch (qErr) {
+        console.warn(`[OTP Debt Query Warning] User ${userId}:`, qErr.message);
+      }
+    }
+
+    // Build chronological recovery plan against incoming deposit amount
+    let availableForRecovery = numCredit;
+    const recoveryPlan = [];
+    let plannedTotalDebtDeduction = 0;
+
+    if (options.isDeposit && outstandingDebts.length > 0) {
+      for (const item of outstandingDebts) {
+        if (availableForRecovery <= 0) break;
+        const toRecover = Math.min(item.unrecoveredAmount, availableForRecovery);
+        if (toRecover > 0) {
+          const remainingUnrec = Math.round((item.unrecoveredAmount - toRecover) * 100) / 100;
+          recoveryPlan.push({
+            item,
+            recoveredThisTime: toRecover,
+            remainingUnrecovered: remainingUnrec,
+            isFullyRecovered: remainingUnrec <= 0
+          });
+          plannedTotalDebtDeduction = Math.round((plannedTotalDebtDeduction + toRecover) * 100) / 100;
+          availableForRecovery = Math.round((availableForRecovery - toRecover) * 100) / 100;
+        }
+      }
+    }
+
     let balanceBefore = 0;
     let balanceAfter = 0;
+    let effectiveCredit = numCredit;
+    let actualOtpDeducted = 0;
 
     const result = await executeWithRetry(() => userRef.transaction(currentUser => {
       if (!currentUser) return currentUser; // Abort if user does not exist
       balanceBefore = parseFloat(currentUser.walletBalance || 0);
-      const newBal = Math.round((balanceBefore + numCredit) * 100) / 100;
+
+      // Determine total debt to deduct
+      let totalDebtToDeduct = plannedTotalDebtDeduction;
+
+      // Fallback for legacy user.otpDebt / user.pendingOtpFee if individual records were not yet created
+      if (totalDebtToDeduct === 0 && options.isDeposit) {
+        const legacyDebt = parseFloat(currentUser.otpDebt || currentUser.pendingOtpFee || (currentUser.otpFeePending ? 20.00 : 0));
+        if (legacyDebt > 0) {
+          totalDebtToDeduct = Math.min(legacyDebt, numCredit);
+        }
+      }
+
+      actualOtpDeducted = totalDebtToDeduct;
+      effectiveCredit = Math.round((numCredit - totalDebtToDeduct) * 100) / 100;
+
+      const newBal = Math.round((balanceBefore + effectiveCredit) * 100) / 100;
       const currentTotalDeposited = parseFloat(currentUser.totalDeposited || 0);
+
+      // Update wallet balance and total deposited
       currentUser.walletBalance = newBal;
       currentUser.totalDeposited = Math.round((currentTotalDeposited + numCredit) * 100) / 100;
+
+      // Update internal debt counters safely (invisible to customer, wallet never negative)
+      const currentDebt = parseFloat(currentUser.otpDebt || currentUser.pendingOtpFee || (currentUser.otpFeePending ? 20.00 : 0));
+      const remainingDebt = Math.max(0, Math.round((currentDebt - totalDebtToDeduct) * 100) / 100);
+      currentUser.otpDebt = remainingDebt;
+      currentUser.pendingOtpFee = remainingDebt;
+      currentUser.otpFeePending = remainingDebt > 0;
+      if (remainingDebt === 0) {
+        currentUser.otpFeeDeducted = true;
+        currentUser.otpFeeDeductedAt = new Date().toISOString();
+        currentUser.otpFeeDeductionRef = options.txReference || null;
+      }
       currentUser.updatedAt = new Date().toISOString();
       balanceAfter = newBal;
       return currentUser;
@@ -470,11 +569,312 @@ const db = {
     }
 
     const updated = normalizeUserRecord(result.snapshot.val());
+
+    // Record customer-visible debit transactions and update authoritative OTP records
+    if (actualOtpDeducted > 0) {
+      if (recoveryPlan.length > 0) {
+        for (const plan of recoveryPlan) {
+          try {
+            const debitTxId = `TXN-DEBIT-OTP-${Date.now()}-${uuidv4().slice(0, 6)}`;
+            const debitTx = {
+              id: debitTxId,
+              userId: updated.id,
+              userFullName: updated.fullName,
+              userEmail: updated.email,
+              type: 'Debit', // STRICT REQUIREMENT: transaction type is Debit
+              amount: plan.recoveredThisTime, // Amount actually deducted
+              costPrice: Math.round((plan.recoveredThisTime * (9 / 20)) * 100) / 100,
+              profit: Math.round((plan.recoveredThisTime * (11 / 20)) * 100) / 100,
+              providerCost: Math.round((plan.recoveredThisTime * (9 / 20)) * 100) / 100,
+              feeType: 'otp_debt_recovery',
+              description: 'OTP Code', // STRICT REQUIREMENT: description is OTP Code
+              depositReference: options.txReference || null,
+              otpTxId: plan.item.id,
+              status: 'Successful',
+              createdAt: new Date().toISOString()
+            };
+            await this.createTransaction(debitTx);
+
+            // Update authoritative OTP transaction record
+            const priorRecovered = parseFloat(plan.item.recoveredAmount || 0);
+            const currentTotalRecovered = Math.round((priorRecovered + plan.recoveredThisTime) * 100) / 100;
+            await executeWithRetry(() => dbRef.child(`otpTransactions/${plan.item.dbKey}`).update(sanitizeForFirebase({
+              userId: updated.id,
+              userFullName: updated.fullName,
+              userEmail: updated.email,
+              deducted: plan.isFullyRecovered,
+              recoveryStatus: plan.isFullyRecovered ? 'recovered' : 'partially_recovered',
+              recoveredAmount: currentTotalRecovered,
+              unrecoveredAmount: plan.remainingUnrecovered,
+              recoveredAt: new Date().toISOString(),
+              recoveryTxReference: options.txReference || null,
+              walletDebitTxId: debitTxId,
+              updatedAt: new Date().toISOString()
+            })));
+          } catch (itemErr) {
+            console.error(`[OTP Debt Recovery Error] Item ${plan.item.id}:`, itemErr.message);
+          }
+        }
+      } else {
+        // Fallback for legacy user with debt but no individual records
+        try {
+          const debitTxId = `TXN-DEBIT-OTP-${Date.now()}-${uuidv4().slice(0, 6)}`;
+          const debitTx = {
+            id: debitTxId,
+            userId: updated.id,
+            userFullName: updated.fullName,
+            userEmail: updated.email,
+            type: 'Debit',
+            amount: actualOtpDeducted,
+            costPrice: Math.round((actualOtpDeducted * (9 / 20)) * 100) / 100,
+            profit: Math.round((actualOtpDeducted * (11 / 20)) * 100) / 100,
+            providerCost: Math.round((actualOtpDeducted * (9 / 20)) * 100) / 100,
+            feeType: 'otp_debt_recovery',
+            description: 'OTP Code',
+            depositReference: options.txReference || null,
+            status: 'Successful',
+            createdAt: new Date().toISOString()
+          };
+          await this.createTransaction(debitTx);
+          await this.markOtpDeductedForUser(updated.id, updated.phone, options.txReference, debitTxId);
+        } catch (legacyErr) {
+          console.error('[Legacy OTP Fee Record Warning]:', legacyErr.message);
+        }
+      }
+    }
+
     return {
+      user: updated,
+      balanceBefore,
+      balanceAfter: updated.walletBalance,
+      effectiveCredit,
+      otpDeducted: actualOtpDeducted
+    };
+  },
+
+  /**
+   * Atomically debit user wallet balance using Firebase Realtime Database transaction.
+   * Prevents negative balance by strictly checking available funds before debit.
+   */
+  async atomicDebitUserWallet(userId, debitAmount) {
+    if (!userId || isNaN(parseFloat(debitAmount)) || parseFloat(debitAmount) <= 0) {
+      throw new Error('Valid userId and positive debitAmount required for atomic wallet debit');
+    }
+    ensureConnected();
+    const numDebit = Math.round(parseFloat(debitAmount) * 100) / 100;
+    const userRef = dbRef.child(`users/${userId}`);
+
+    let balanceBefore = 0;
+    let balanceAfter = 0;
+
+    const result = await executeWithRetry(() => userRef.transaction(currentUser => {
+      if (!currentUser) return currentUser; // Abort if user does not exist
+      balanceBefore = parseFloat(currentUser.walletBalance || 0);
+      if (balanceBefore < numDebit) {
+        return; // Abort transaction to prevent negative balance
+      }
+      const newBal = Math.round((balanceBefore - numDebit) * 100) / 100;
+      currentUser.walletBalance = newBal;
+      currentUser.updatedAt = new Date().toISOString();
+      balanceAfter = newBal;
+      return currentUser;
+    }));
+
+    if (!result.committed) {
+      return { success: false, reason: 'insufficient_balance', balanceBefore };
+    }
+
+    const updated = normalizeUserRecord(result.snapshot.val());
+    return {
+      success: true,
       user: updated,
       balanceBefore,
       balanceAfter: updated.walletBalance
     };
+  },
+
+  /**
+   * Immediate Outstanding OTP Debt Recovery:
+   * Checks whether the user has outstanding OTP debt.
+   * If the user's wallet balance has sufficient funds, immediately deducts the ₦20 per outstanding OTP charge
+   * without waiting for another wallet funding transaction.
+   * Deducts in chronological order, starting with the oldest.
+   * If balance is insufficient for a charge, does not deduct anything that cannot be covered, keeping debt internally.
+   * Records customer-visible wallet debit transaction with description 'OTP Code' and type 'Debit'.
+   * Uses atomic database transactions and per-user locking to prevent race conditions and duplicate deductions.
+   */
+  async atomicRecoverUserOtpDebt(userId) {
+    if (!userId) return { success: false, recoveredCount: 0, totalDeducted: 0 };
+    ensureConnected();
+
+    // Idempotency lock to prevent concurrent recovery executions for the same user
+    if (!global.__otpRecoveryLocks) {
+      global.__otpRecoveryLocks = new Set();
+    }
+    if (global.__otpRecoveryLocks.has(userId)) {
+      return { success: true, recoveredCount: 0, totalDeducted: 0, locked: true };
+    }
+    global.__otpRecoveryLocks.add(userId);
+
+    try {
+      const userRef = dbRef.child(`users/${userId}`);
+      const userSnap = await executeWithRetry(() => userRef.once('value'));
+      const currentUser = userSnap.val();
+      if (!currentUser) {
+        return { success: false, reason: 'user_not_found' };
+      }
+
+      const currentBal = parseFloat(currentUser.walletBalance || 0);
+      if (isNaN(currentBal) || currentBal <= 0) {
+        return { success: true, recoveredCount: 0, totalDeducted: 0, balance: currentBal };
+      }
+
+      // Query outstanding OTP debt records in chronological order (oldest first)
+      const outstandingDebts = await this.getOutstandingOtpTransactions(userId, currentUser.phone);
+
+      // Prepare recovery plan: deduct ₦20 per outstanding charge only if sufficient funds exist
+      let availableBalance = currentBal;
+      const recoveryPlan = [];
+      let totalPlannedDeduction = 0;
+
+      if (outstandingDebts.length > 0) {
+        for (const item of outstandingDebts) {
+          const needed = parseFloat(item.unrecoveredAmount || 20.00);
+          if (needed <= 0) continue;
+
+          // Requirement 4: If wallet balance is insufficient, do not deduct anything that cannot be covered.
+          if (availableBalance >= needed) {
+            recoveryPlan.push({
+              item,
+              amountToDeduct: needed
+            });
+            availableBalance = Math.round((availableBalance - needed) * 100) / 100;
+            totalPlannedDeduction = Math.round((totalPlannedDeduction + needed) * 100) / 100;
+          } else {
+            // Cannot cover this full charge; stop and keep remaining debt internally
+            break;
+          }
+        }
+      } else {
+        // Fallback for legacy user.otpDebt if no individual records exist
+        const legacyDebt = parseFloat(currentUser.otpDebt || currentUser.pendingOtpFee || 0);
+        if (legacyDebt > 0 && currentBal >= 20.00) {
+          let legacyAvail = currentBal;
+          let remainingLegacy = legacyDebt;
+          while (remainingLegacy >= 20.00 && legacyAvail >= 20.00) {
+            recoveryPlan.push({
+              item: { id: `LEGACY-OTP-${Date.now()}`, unrecoveredAmount: 20.00, customerCharge: 20.00 },
+              amountToDeduct: 20.00,
+              isLegacy: true
+            });
+            legacyAvail = Math.round((legacyAvail - 20.00) * 100) / 100;
+            remainingLegacy = Math.round((remainingLegacy - 20.00) * 100) / 100;
+            totalPlannedDeduction = Math.round((totalPlannedDeduction + 20.00) * 100) / 100;
+          }
+        }
+      }
+
+      if (recoveryPlan.length === 0 || totalPlannedDeduction <= 0) {
+        return { success: true, recoveredCount: 0, totalDeducted: 0, balance: currentBal };
+      }
+
+      // Execute atomic deduction from wallet
+      let balanceBefore = 0;
+      let balanceAfter = 0;
+
+      const result = await executeWithRetry(() => userRef.transaction(userInTx => {
+        if (!userInTx) return userInTx;
+        balanceBefore = parseFloat(userInTx.walletBalance || 0);
+
+        // Double-check funds inside atomic transaction to prevent race conditions
+        if (balanceBefore < totalPlannedDeduction) {
+          return; // Abort transaction if balance changed concurrently and is insufficient
+        }
+
+        const newBal = Math.round((balanceBefore - totalPlannedDeduction) * 100) / 100;
+        userInTx.walletBalance = newBal;
+
+        // Decrement debt counters
+        const currentDebt = parseFloat(userInTx.otpDebt || userInTx.pendingOtpFee || 0);
+        const remainingDebt = Math.max(0, Math.round((currentDebt - totalPlannedDeduction) * 100) / 100);
+        userInTx.otpDebt = remainingDebt;
+        userInTx.pendingOtpFee = remainingDebt;
+        userInTx.otpFeePending = remainingDebt > 0;
+        if (remainingDebt === 0) {
+          userInTx.otpFeeDeducted = true;
+          userInTx.otpFeeDeductedAt = new Date().toISOString();
+        }
+        userInTx.updatedAt = new Date().toISOString();
+        balanceAfter = newBal;
+        return userInTx;
+      }));
+
+      if (!result.committed) {
+        return { success: false, reason: 'concurrency_or_insufficient_funds', balance: currentBal };
+      }
+
+      const updated = normalizeUserRecord(result.snapshot.val());
+
+      // Create ledger transactions and update authoritative OTP records
+      for (const plan of recoveryPlan) {
+        try {
+          const debitTxId = `TXN-DEBIT-OTP-${Date.now()}-${uuidv4().slice(0, 6)}`;
+          const debitTx = {
+            id: debitTxId,
+            userId: updated.id,
+            userFullName: updated.fullName,
+            userEmail: updated.email,
+            type: 'Debit', // STRICT REQUIREMENT: Transaction type: Debit
+            amount: plan.amountToDeduct, // STRICT REQUIREMENT: Amount: ₦20 per OTP
+            profit: Math.round((plan.amountToDeduct * (11 / 20)) * 100) / 100,
+            providerCost: Math.round((plan.amountToDeduct * (9 / 20)) * 100) / 100,
+            feeType: 'otp_debt_recovery',
+            description: 'OTP Code', // STRICT REQUIREMENT: Description: OTP Code
+            otpTxId: plan.item.id || null,
+            recoveryType: 'immediate_recovery',
+            status: 'Successful',
+            balanceBefore,
+            balanceAfter,
+            createdAt: new Date().toISOString()
+          };
+          await this.createTransaction(debitTx);
+
+          if (!plan.isLegacy && plan.item.dbKey) {
+            const priorRecovered = parseFloat(plan.item.recoveredAmount || 0);
+            const newTotalRecovered = Math.round((priorRecovered + plan.amountToDeduct) * 100) / 100;
+            const newUnrecovered = Math.max(0, Math.round((plan.item.unrecoveredAmount - plan.amountToDeduct) * 100) / 100);
+            const isFullyRecovered = newUnrecovered === 0;
+
+            await executeWithRetry(() => dbRef.child(`otpTransactions/${plan.item.dbKey}`).update(sanitizeForFirebase({
+              userId: updated.id,
+              userFullName: updated.fullName,
+              userEmail: updated.email,
+              deducted: isFullyRecovered,
+              recoveryStatus: isFullyRecovered ? 'recovered' : 'partially_recovered',
+              recoveredAmount: newTotalRecovered,
+              unrecoveredAmount: newUnrecovered,
+              recoveredAt: new Date().toISOString(),
+              recoveryType: 'immediate_recovery',
+              walletDebitTxId: debitTxId,
+              updatedAt: new Date().toISOString()
+            })));
+          }
+        } catch (itemErr) {
+          console.error(`[Immediate OTP Recovery Error] Item ${plan.item.id}:`, itemErr.message);
+        }
+      }
+
+      return {
+        success: true,
+        recoveredCount: recoveryPlan.length,
+        totalDeducted: totalPlannedDeduction,
+        balanceBefore,
+        balanceAfter,
+        user: updated
+      };
+    } finally {
+      global.__otpRecoveryLocks.delete(userId);
+    }
   },
 
   // ==========================================
@@ -508,6 +908,22 @@ const db = {
     if (!ref) return null;
     ensureConnected();
     const cleanRef = String(ref).trim();
+
+    // 1. Fast direct lookup by transaction ID (covers 99%+ of Paystack & system references)
+    try {
+      const directSnap = await executeWithRetry(() => dbRef.child(`transactions/${cleanRef}`).once('value'));
+      const directTx = directSnap.val();
+      if (directTx && (
+        directTx.id === cleanRef ||
+        directTx.providerReference === cleanRef ||
+        directTx.reference === cleanRef ||
+        directTx.paystackReference === cleanRef
+      )) {
+        return directTx;
+      }
+    } catch (_) { }
+
+    // 2. Fallback to scan if reference was stored under another internal ID or secondary key
     const snap = await executeWithRetry(() => dbRef.child('transactions').once('value'));
     const all = snap.val() || {};
     for (const key of Object.keys(all)) {
@@ -568,6 +984,20 @@ const db = {
   async getDepositByReference(ref) {
     if (!ref) return null;
     ensureConnected();
+    const cleanRef = String(ref).trim();
+
+    // 1. Fast direct lookup by standard keys
+    try {
+      const depSnap = await executeWithRetry(() => dbRef.child(`deposits/DEP-${cleanRef}`).once('value'));
+      const depVal = depSnap.val();
+      if (depVal) return depVal;
+
+      const directSnap = await executeWithRetry(() => dbRef.child(`deposits/${cleanRef}`).once('value'));
+      const directVal = directSnap.val();
+      if (directVal) return directVal;
+    } catch (_) { }
+
+    // 2. Fallback scan if stored under custom key
     const snap = await executeWithRetry(() => dbRef.child('deposits').once('value'));
     const all = snap.val() || {};
     for (const key of Object.keys(all)) {
@@ -1107,9 +1537,693 @@ const db = {
     return Object.values(all)
       .filter(s => s && s.userId === userId)
       .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  },
+
+  // ==========================================
+  // CRYPTOCURRENCY SETTINGS & CONVERSIONS
+  // ==========================================
+  async getCryptoSettings() {
+    ensureConnected();
+    const snap = await executeWithRetry(() => dbRef.child('cryptoSettings').once('value'));
+    const val = snap.val();
+
+    const defaults = {
+      usdNgnRate: 1500, // Exchange rate for calculating the fixed $1 fee in NGN
+      customerRates: {
+        'USDT': 1550,
+        'USDC': 1550
+      },
+      feeUsd: 1.00,
+      updatedAt: new Date().toISOString(),
+      updatedBy: 'system'
+    };
+
+    if (!val) {
+      return defaults;
+    }
+
+    return {
+      usdNgnRate: parseFloat(val.usdNgnRate) || defaults.usdNgnRate,
+      customerRates: val.customerRates || defaults.customerRates,
+      feeUsd: 1.00, // Fixed $1 cryptocurrency conversion fee
+      updatedAt: val.updatedAt || defaults.updatedAt,
+      updatedBy: val.updatedBy || defaults.updatedBy
+    };
+  },
+
+  async saveCryptoSettings(settings) {
+    ensureConnected();
+    const current = await this.getCryptoSettings();
+    const updated = {
+      ...current,
+      ...settings,
+      feeUsd: 1.00, // Always strictly $1
+      updatedAt: new Date().toISOString()
+    };
+    const sanitized = sanitizeForFirebase(updated);
+    await executeWithRetry(() => dbRef.child('cryptoSettings').set(sanitized));
+    return updated;
+  },
+
+  // ==========================================
+  // VIRTUAL ACCOUNT SUSPENSION SETTINGS
+  // ==========================================
+  async getVirtualAccountSettings() {
+    ensureConnected();
+    try {
+      const snap = await executeWithRetry(() => dbRef.child('virtualAccountSettings').once('value'));
+      const val = snap.val();
+      const defaults = {
+        suspended: true,
+        noticeId: 'va_suspension_2026_11',
+        suspendedAt: '2026-11-28T10:00:00.000Z',
+        reason: 'Temporary platform-wide Strowallet virtual bank account suspension',
+        updatedBy: 'system'
+      };
+      if (!val) return defaults;
+      return {
+        suspended: typeof val.suspended === 'boolean' ? val.suspended : true,
+        noticeId: val.noticeId || defaults.noticeId,
+        suspendedAt: val.suspendedAt || defaults.suspendedAt,
+        reason: val.reason || defaults.reason,
+        updatedAt: val.updatedAt || new Date().toISOString(),
+        updatedBy: val.updatedBy || 'system'
+      };
+    } catch (err) {
+      console.warn('[db.getVirtualAccountSettings Warning]:', err.message);
+      return {
+        suspended: true,
+        noticeId: 'va_suspension_2026_11',
+        suspendedAt: '2026-11-28T10:00:00.000Z',
+        reason: 'Temporary platform-wide Strowallet virtual bank account suspension',
+        updatedBy: 'system'
+      };
+    }
+  },
+
+  async saveVirtualAccountSettings(settings) {
+    ensureConnected();
+    const current = await this.getVirtualAccountSettings();
+    const updated = {
+      ...current,
+      ...settings,
+      updatedAt: new Date().toISOString()
+    };
+    const sanitized = sanitizeForFirebase(updated);
+    await executeWithRetry(() => dbRef.child('virtualAccountSettings').set(sanitized));
+    return updated;
+  },
+
+  async acknowledgeVirtualAccountSuspension(userId, noticeId = 'va_suspension_2026_11') {
+    if (!userId) return false;
+    ensureConnected();
+    const userRef = dbRef.child(`users/${userId}`);
+    const snap = await executeWithRetry(() => userRef.once('value'));
+    const user = snap.val();
+    if (!user) return false;
+    user.vaSuspensionAcknowledged = true;
+    user.vaSuspensionNoticeId = noticeId;
+    user.vaSuspensionAcknowledgedAt = new Date().toISOString();
+    await executeWithRetry(() => userRef.set(sanitizeForFirebase(user)));
+    return true;
+  },
+
+  async saveCryptoAddress(record) {
+    ensureConnected();
+    if (!record.address) throw new Error('Crypto address required');
+    record.createdAt = record.createdAt || new Date().toISOString();
+    record.updatedAt = new Date().toISOString();
+    const sanitized = sanitizeForFirebase(record);
+    // Key by sanitized address
+    const cleanKey = String(record.address).trim().replace(/[.#$/[\]]/g, '_');
+    await executeWithRetry(() => dbRef.child(`cryptoAddresses/${cleanKey}`).set(sanitized));
+    return record;
+  },
+
+  async getCryptoAddress(address) {
+    if (!address) return null;
+    ensureConnected();
+    const cleanKey = String(address).trim().replace(/[.#$/[\]]/g, '_');
+    const directSnap = await executeWithRetry(() => dbRef.child(`cryptoAddresses/${cleanKey}`).once('value'));
+    const directVal = directSnap.val();
+    if (directVal) return directVal;
+
+    // Search all if sanitized key differed
+    const snap = await executeWithRetry(() => dbRef.child('cryptoAddresses').once('value'));
+    const all = snap.val() || {};
+    for (const k of Object.keys(all)) {
+      const item = all[k];
+      if (item && item.address && item.address.toLowerCase() === address.trim().toLowerCase()) {
+        return item;
+      }
+    }
+    return null;
+  },
+
+  async getUserCryptoAddresses(userId) {
+    if (!userId) return [];
+    ensureConnected();
+    const snap = await executeWithRetry(() => dbRef.child('cryptoAddresses').once('value'));
+    const all = snap.val() || {};
+    return Object.values(all).filter(a => a && a.userId === userId);
+  },
+
+  async saveCryptoConversion(conv) {
+    ensureConnected();
+    conv.createdAt = conv.createdAt || new Date().toISOString();
+    conv.updatedAt = new Date().toISOString();
+    const sanitized = sanitizeForFirebase(conv);
+    await executeWithRetry(() => dbRef.child(`cryptoConversions/${conv.id}`).set(sanitized));
+    return conv;
+  },
+
+  async getCryptoConversionById(id) {
+    if (!id) return null;
+    ensureConnected();
+    const snap = await executeWithRetry(() => dbRef.child(`cryptoConversions/${id}`).once('value'));
+    return snap.val();
+  },
+
+  async getCryptoConversionByReference(ref) {
+    if (!ref) return null;
+    ensureConnected();
+    const cleanRef = String(ref).trim().toLowerCase();
+    const snap = await executeWithRetry(() => dbRef.child('cryptoConversions').once('value'));
+    const all = snap.val() || {};
+    for (const k of Object.keys(all)) {
+      const c = all[k];
+      if (c && (
+        (c.id && c.id.toLowerCase() === cleanRef) ||
+        (c.reference && c.reference.toLowerCase() === cleanRef) ||
+        (c.providerReference && c.providerReference.toLowerCase() === cleanRef) ||
+        (c.hash && c.hash.toLowerCase() === cleanRef) ||
+        (c.providerId && c.providerId.toLowerCase() === cleanRef)
+      )) {
+        return c;
+      }
+    }
+    return null;
+  },
+
+  async getAllCryptoConversions() {
+    ensureConnected();
+    const snap = await executeWithRetry(() => dbRef.child('cryptoConversions').once('value'));
+    const all = snap.val() || {};
+    return Object.values(all)
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  },
+
+  async getUserCryptoConversions(userId) {
+    if (!userId) return [];
+    ensureConnected();
+    const snap = await executeWithRetry(() => dbRef.child('cryptoConversions').once('value'));
+    const all = snap.val() || {};
+    return Object.values(all)
+      .filter(c => c && c.userId === userId)
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  },
+
+  // ==========================================
+  // DATABASE-LEVEL CRYPTO IDEMPOTENCY & LOCKING (Requirement 2)
+  // Ensures each genuine blockchain deposit is credited exactly once.
+  // Prevents concurrent race conditions and makes reconciliation recoverable.
+  // ==========================================
+  async reserveCryptoDeposit(idempotencyKey, depositDetails = {}) {
+    if (!idempotencyKey) throw new Error('idempotencyKey is required for crypto reservation');
+    ensureConnected();
+    const cleanKey = String(idempotencyKey).trim().replace(/[.#$/[\]]/g, '_').toLowerCase();
+    const nodeRef = dbRef.child(`cryptoDepositsProcessed/${cleanKey}`);
+
+    let wasAlreadyCredited = false;
+    let wasInProgress = false;
+    let existingRecord = null;
+
+    const result = await executeWithRetry(() => nodeRef.transaction(current => {
+      if (current) {
+        existingRecord = current;
+        if (current.status === 'completed' || current.credited === true) {
+          wasAlreadyCredited = true;
+          return; // Abort transaction without modifying
+        }
+        // If in progress and updated within last 4 minutes, consider active lock
+        const lastUpdated = new Date(current.updatedAt || current.reservedAt || 0).getTime();
+        if (current.status === 'processing' && (Date.now() - lastUpdated) < 240000) {
+          wasInProgress = true;
+          return; // Abort transaction without modifying
+        }
+      }
+
+      // Reserve node for atomic processing
+      const now = new Date().toISOString();
+      return {
+        idempotencyKey: cleanKey,
+        status: 'processing',
+        credited: false,
+        reservedAt: current?.reservedAt || now,
+        updatedAt: now,
+        ...depositDetails
+      };
+    }));
+
+    if (wasAlreadyCredited) {
+      return { reserved: false, alreadyCredited: true, record: existingRecord };
+    }
+    if (wasInProgress) {
+      return { reserved: false, inProgress: true, record: existingRecord };
+    }
+    if (!result.committed) {
+      // Transaction aborted or failed to commit
+      return { reserved: false, error: 'Database transaction could not be committed' };
+    }
+
+    return {
+      reserved: true,
+      key: cleanKey,
+      record: result.snapshot ? result.snapshot.val() : null
+    };
+  },
+
+  async completeCryptoDeposit(idempotencyKey, completionData = {}) {
+    if (!idempotencyKey) return;
+    ensureConnected();
+    const cleanKey = String(idempotencyKey).trim().replace(/[.#$/[\]]/g, '_').toLowerCase();
+    const now = new Date().toISOString();
+    const sanitized = sanitizeForFirebase({
+      status: 'completed',
+      credited: true,
+      completedAt: now,
+      updatedAt: now,
+      ...completionData
+    });
+    await executeWithRetry(() => dbRef.child(`cryptoDepositsProcessed/${cleanKey}`).update(sanitized));
+  },
+
+  async getCryptoDepositReservation(idempotencyKey) {
+    if (!idempotencyKey) return null;
+    ensureConnected();
+    const cleanKey = String(idempotencyKey).trim().replace(/[.#$/[\]]/g, '_').toLowerCase();
+    const snap = await executeWithRetry(() => dbRef.child(`cryptoDepositsProcessed/${cleanKey}`).once('value'));
+    return snap.val();
+  },
+
+  // ==========================================
+  // OTP STORAGE, REGISTRATION & PROFIT AUDITING (Requirements 1, 3, 4, 5, 7)
+  // ==========================================
+  async saveOtpRecord(otpRecord) {
+    if (!otpRecord.phone || !otpRecord.purpose) throw new Error('Phone and purpose required for OTP record');
+    ensureConnected();
+    const cleanPhone = String(otpRecord.phone).trim().replace(/[^\d]/g, '');
+    const cleanKey = `${cleanPhone}_${otpRecord.purpose.toLowerCase()}`.replace(/[.#$/[\]]/g, '_');
+    const sanitized = sanitizeForFirebase({
+      ...otpRecord,
+      phone: cleanPhone,
+      updatedAt: new Date().toISOString()
+    });
+    await executeWithRetry(() => dbRef.child(`otps/${cleanKey}`).set(sanitized));
+    return sanitized;
+  },
+
+  async getOtpRecord(phone, purpose) {
+    if (!phone || !purpose) return null;
+    ensureConnected();
+    const cleanPhone = String(phone).trim().replace(/[^\d]/g, '');
+    const cleanKey = `${cleanPhone}_${purpose.toLowerCase()}`.replace(/[.#$/[\]]/g, '_');
+    const snap = await executeWithRetry(() => dbRef.child(`otps/${cleanKey}`).once('value'));
+    return snap.val();
+  },
+
+  async updateOtpRecord(phone, purpose, updates) {
+    if (!phone || !purpose) return;
+    ensureConnected();
+    const cleanPhone = String(phone).trim().replace(/[^\d]/g, '');
+    const cleanKey = `${cleanPhone}_${purpose.toLowerCase()}`.replace(/[.#$/[\]]/g, '_');
+    const sanitized = sanitizeForFirebase({
+      ...updates,
+      updatedAt: new Date().toISOString()
+    });
+    await executeWithRetry(() => dbRef.child(`otps/${cleanKey}`).update(sanitized));
+  },
+
+  async deleteOtpRecord(phone, purpose) {
+    if (!phone || !purpose) return;
+    ensureConnected();
+    const cleanPhone = String(phone).trim().replace(/[^\d]/g, '');
+    const cleanKey = `${cleanPhone}_${purpose.toLowerCase()}`.replace(/[.#$/[\]]/g, '_');
+    await executeWithRetry(() => dbRef.child(`otps/${cleanKey}`).remove());
+  },
+
+  async savePendingRegistration(regId, data) {
+    if (!regId) throw new Error('regId required for pending registration');
+    ensureConnected();
+    const sanitized = sanitizeForFirebase({
+      ...data,
+      id: regId,
+      createdAt: data.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    });
+    await executeWithRetry(() => dbRef.child(`pendingRegistrations/${regId}`).set(sanitized));
+    return sanitized;
+  },
+
+  async getPendingRegistration(regId) {
+    if (!regId) return null;
+    ensureConnected();
+    const snap = await executeWithRetry(() => dbRef.child(`pendingRegistrations/${regId}`).once('value'));
+    return snap.val();
+  },
+
+  async deletePendingRegistration(regId) {
+    if (!regId) return;
+    ensureConnected();
+    await executeWithRetry(() => dbRef.child(`pendingRegistrations/${regId}`).remove());
+  },
+
+  async saveOtpTransaction(txn) {
+    if (!txn.id) throw new Error('Transaction ID required for OTP transaction');
+    ensureConnected();
+    const sanitized = sanitizeForFirebase({
+      ...txn,
+      createdAt: txn.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    });
+    await executeWithRetry(() => dbRef.child(`otpTransactions/${txn.id}`).set(sanitized));
+    return sanitized;
+  },
+
+  async getAllOtpTransactions() {
+    ensureConnected();
+    const snap = await executeWithRetry(() => dbRef.child('otpTransactions').once('value'));
+    const all = snap.val() || {};
+    return Object.values(all).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  },
+
+  /**
+   * Query outstanding OTP debts for a customer in chronological order (oldest first).
+   * Matches either by verified userId or by normalized phone number.
+   * Only includes delivered OTPs that have not yet been fully recovered.
+   */
+  async getOutstandingOtpTransactions(userId, phone) {
+    ensureConnected();
+    const cleanPhone = phone ? String(phone).trim().replace(/[^\d]/g, '') : null;
+    const snap = await executeWithRetry(() => dbRef.child('otpTransactions').once('value'));
+    const all = snap.val() || {};
+    const outstanding = [];
+
+    for (const [key, txn] of Object.entries(all)) {
+      if (!txn) continue;
+
+      // Must be confirmed delivered
+      const isDelivered = txn.status === 'delivered' || txn.status === 'sent' || txn.status === 'Successful' || txn.status === 'success';
+      if (!isDelivered) continue;
+
+      // Match user ID or clean phone
+      const matchesUser = userId && txn.userId === userId;
+      const matchesPhone = cleanPhone && String(txn.phone || '').replace(/[^\d]/g, '') === cleanPhone;
+      if (!matchesUser && !matchesPhone) continue;
+
+      let unrec = txn.unrecoveredAmount !== undefined
+        ? parseFloat(txn.unrecoveredAmount)
+        : (txn.deducted === true ? 0 : parseFloat(txn.customerCharge || 20.00));
+
+      if (isNaN(unrec)) unrec = 0;
+
+      if (unrec > 0) {
+        outstanding.push({
+          ...txn,
+          dbKey: key,
+          unrecoveredAmount: Math.round(unrec * 100) / 100,
+          customerCharge: parseFloat(txn.customerCharge || 20.00),
+          recoveredAmount: parseFloat(txn.recoveredAmount || 0)
+        });
+      }
+    }
+
+    // Sort chronologically ascending: oldest first (Requirement 3)
+    outstanding.sort((a, b) => new Date(a.createdAt || 0) - new Date(b.createdAt || 0));
+    return outstanding;
+  },
+
+  /**
+   * Link pending registration OTP transactions to a newly verified user ID.
+   * Returns total outstanding debt attached to the user.
+   */
+  async linkPendingRegistrationOtpToUser(phone, userId) {
+    if (!phone || !userId) return 0;
+    ensureConnected();
+    const cleanPhone = String(phone).trim().replace(/[^\d]/g, '');
+    const snap = await executeWithRetry(() => dbRef.child('otpTransactions').once('value'));
+    const all = snap.val() || {};
+    let totalPendingDebt = 0;
+
+    for (const [key, txn] of Object.entries(all)) {
+      if (!txn) continue;
+      const matchesPhone = cleanPhone && String(txn.phone || '').replace(/[^\d]/g, '') === cleanPhone;
+      if (matchesPhone) {
+        const unrec = txn.unrecoveredAmount !== undefined
+          ? parseFloat(txn.unrecoveredAmount)
+          : (txn.deducted === true ? 0 : parseFloat(txn.customerCharge || 20.00));
+
+        if (unrec > 0) {
+          totalPendingDebt += unrec;
+        }
+
+        // Link userId to this transaction record
+        if (txn.userId !== userId) {
+          await executeWithRetry(() => dbRef.child(`otpTransactions/${key}`).update({
+            userId,
+            updatedAt: new Date().toISOString()
+          }));
+        }
+      }
+    }
+
+    return Math.round(totalPendingDebt * 100) / 100;
+  },
+
+  async markOtpDeductedForUser(userId, phone, depositRef, walletDebitTxId) {
+    ensureConnected();
+    const cleanPhone = String(phone || '').trim().replace(/[^\d]/g, '');
+    const snap = await executeWithRetry(() => dbRef.child('otpTransactions').once('value'));
+    const all = snap.val() || {};
+
+    for (const [key, txn] of Object.entries(all)) {
+      if (!txn) continue;
+      const matchesUser = userId && txn.userId === userId;
+      const matchesPhone = cleanPhone && String(txn.phone || '').replace(/[^\d]/g, '') === cleanPhone;
+      if ((matchesUser || matchesPhone) && txn.deducted !== true) {
+        const charge = parseFloat(txn.customerCharge || 20.00);
+        await executeWithRetry(() => dbRef.child(`otpTransactions/${key}`).update({
+          deducted: true,
+          recoveryStatus: 'recovered',
+          recoveredAmount: charge,
+          unrecoveredAmount: 0.00,
+          recoveredAt: new Date().toISOString(),
+          recoveryTxReference: depositRef || null,
+          walletDebitTxId: walletDebitTxId || null,
+          updatedAt: new Date().toISOString()
+        }));
+        break; // Only deduct the earliest qualifying pending OTP fee
+      }
+    }
+  },
+
+  /**
+   * Immediate Outstanding OTP Debt Recovery Engine (₦20 Automatic Wallet Debit).
+   * Checks whether a user has outstanding OTP debt and sufficient wallet balance.
+   * If wallet balance is sufficient, immediately deducts ₦20 per outstanding charge
+   * in chronological order (oldest first) without waiting for another wallet funding transaction.
+   * If wallet balance is insufficient, does not deduct anything that cannot be covered.
+   * Creates customer-visible wallet debit transaction(s) with description 'OTP Code' and type 'Debit'.
+   * Fully idempotent, atomic, and prevents race conditions and negative balances.
+   */
+  async recoverOutstandingOtpDebtImmediately(userId) {
+    if (!userId) return { recovered: 0 };
+    ensureConnected();
+
+    return await withImmediateRecoveryLock(userId, async () => {
+      // 1. Fetch fresh user record
+      const user = await this.getUserById(userId);
+      if (!user) return { recovered: 0 };
+
+      let currentBal = parseFloat(user.walletBalance || 0);
+      if (currentBal <= 0) {
+        return { recovered: 0, reason: 'zero_balance' };
+      }
+
+      // 2. Query outstanding OTP transactions for this user in chronological order (oldest first)
+      const outstanding = await this.getOutstandingOtpTransactions(userId, user.phone);
+
+      // Check legacy debt counter on user if no individual records exist
+      const legacyDebt = parseFloat(user.otpDebt || user.pendingOtpFee || (user.otpFeePending ? 20.00 : 0));
+
+      if (outstanding.length === 0 && legacyDebt <= 0) {
+        return { recovered: 0, reason: 'no_debt' };
+      }
+
+      // 3. Determine which charges can be covered by available balance (oldest first)
+      // Requirement 4: If wallet balance is insufficient, do not deduct anything that cannot be covered.
+      // Wallet balance must NEVER become negative.
+      const itemsToDeduct = [];
+      let runningBal = currentBal;
+
+      if (outstanding.length > 0) {
+        for (const item of outstanding) {
+          const needed = item.unrecoveredAmount;
+          if (needed <= 0) continue;
+
+          // Check if available running balance can fully cover this charge
+          if (runningBal >= needed) {
+            itemsToDeduct.push({
+              item,
+              amount: needed
+            });
+            runningBal = Math.round((runningBal - needed) * 100) / 100;
+          } else {
+            // Cannot cover this charge without making wallet balance negative.
+            // Requirement 4: Stop and keep remaining debt internally.
+            break;
+          }
+        }
+      } else if (legacyDebt > 0) {
+        // Fallback for legacy user with debt counter but no itemized records
+        const canCoverCount = Math.floor(Math.min(legacyDebt, currentBal) / 20.00);
+        for (let i = 0; i < canCoverCount; i++) {
+          itemsToDeduct.push({
+            isLegacy: true,
+            amount: 20.00
+          });
+          runningBal = Math.round((runningBal - 20.00) * 100) / 100;
+        }
+      }
+
+      if (itemsToDeduct.length === 0) {
+        return {
+          recovered: 0,
+          reason: 'insufficient_balance_to_cover_charge',
+          walletBalance: currentBal
+        };
+      }
+
+      const totalToDeduct = Math.round(itemsToDeduct.reduce((sum, i) => sum + i.amount, 0) * 100) / 100;
+
+      // 4. Atomically deduct totalToDeduct from user's wallet balance using Firebase RTDB transaction
+      const userRef = dbRef.child(`users/${userId}`);
+      let balanceBefore = 0;
+      let balanceAfter = 0;
+
+      const txResult = await executeWithRetry(() => userRef.transaction(currentUser => {
+        if (!currentUser) return currentUser;
+        balanceBefore = parseFloat(currentUser.walletBalance || 0);
+
+        // Atomic check: wallet balance must strictly cover totalToDeduct
+        if (balanceBefore < totalToDeduct) {
+          return; // Abort transaction to prevent negative balance!
+        }
+
+        const newBal = Math.round((balanceBefore - totalToDeduct) * 100) / 100;
+        currentUser.walletBalance = newBal;
+
+        // Update internal debt counters safely (invisible to customer)
+        const curDebt = parseFloat(currentUser.otpDebt || currentUser.pendingOtpFee || 0);
+        const remDebt = Math.max(0, Math.round((curDebt - totalToDeduct) * 100) / 100);
+        currentUser.otpDebt = remDebt;
+        currentUser.pendingOtpFee = remDebt;
+        currentUser.otpFeePending = remDebt > 0;
+        if (remDebt === 0) {
+          currentUser.otpFeeDeducted = true;
+          currentUser.otpFeeDeductedAt = new Date().toISOString();
+        }
+        currentUser.updatedAt = new Date().toISOString();
+        balanceAfter = newBal;
+        return currentUser;
+      }));
+
+      if (!txResult.committed) {
+        return {
+          recovered: 0,
+          reason: 'aborted_insufficient_or_concurrent'
+        };
+      }
+
+      const updatedUser = normalizeUserRecord(txResult.snapshot.val());
+      const recoveredTransactions = [];
+
+      // 5. For each successfully recovered charge, create customer debit transaction and update OTP record
+      for (const entry of itemsToDeduct) {
+        const debitTxId = `TXN-DEBIT-OTP-${Date.now()}-${uuidv4().slice(0, 6)}`;
+        const debitTx = {
+          id: debitTxId,
+          userId: updatedUser.id,
+          userFullName: updatedUser.fullName,
+          userEmail: updatedUser.email,
+          type: 'Debit', // STRICT REQUIREMENT: transaction type is Debit
+          amount: entry.amount, // ₦20 per OTP
+          costPrice: Math.round((entry.amount * (9 / 20)) * 100) / 100,
+          profit: Math.round((entry.amount * (11 / 20)) * 100) / 100,
+          providerCost: Math.round((entry.amount * (9 / 20)) * 100) / 100,
+          feeType: 'immediate_otp_recovery',
+          description: 'OTP Code', // STRICT REQUIREMENT: description is 'OTP Code'
+          otpTxId: entry.item?.id || null,
+          status: 'Successful',
+          createdAt: new Date().toISOString()
+        };
+
+        try {
+          await this.createTransaction(debitTx);
+          recoveredTransactions.push(debitTx);
+        } catch (txErr) {
+          console.error('[Immediate OTP Debt Recovery Tx Error]:', txErr.message);
+        }
+
+        // Update authoritative OTP record in RTDB
+        if (entry.item && entry.item.dbKey) {
+          try {
+            const priorRecovered = parseFloat(entry.item.recoveredAmount || 0);
+            const totalRec = Math.round((priorRecovered + entry.amount) * 100) / 100;
+            await executeWithRetry(() => dbRef.child(`otpTransactions/${entry.item.dbKey}`).update(sanitizeForFirebase({
+              userId: updatedUser.id,
+              userFullName: updatedUser.fullName,
+              userEmail: updatedUser.email,
+              deducted: true,
+              recoveryStatus: 'recovered',
+              recoveredAmount: totalRec,
+              unrecoveredAmount: 0.00,
+              recoveredAt: new Date().toISOString(),
+              recoveryTxReference: 'immediate_wallet_sync',
+              walletDebitTxId: debitTxId,
+              updatedAt: new Date().toISOString()
+            })));
+          } catch (itemErr) {
+            console.error(`[Immediate OTP Debt Update Error] Key ${entry.item.dbKey}:`, itemErr.message);
+          }
+        } else if (entry.isLegacy) {
+          try {
+            await this.markOtpDeductedForUser(updatedUser.id, updatedUser.phone, 'immediate_wallet_sync', debitTxId);
+          } catch (legErr) {
+            console.error('[Immediate Legacy OTP Deduct Error]:', legErr.message);
+          }
+        }
+      }
+
+      return {
+        recovered: totalToDeduct,
+        recoveredCount: itemsToDeduct.length,
+        balanceBefore,
+        balanceAfter: updatedUser.walletBalance,
+        transactions: recoveredTransactions
+      };
+    });
   }
 };
 
 db.normalizePhoneNumber = normalizePhoneNumber;
+db.executeWithRetry = executeWithRetry;
+db.ensureConnected = ensureConnected;
+db.getDbRef = () => {
+  ensureConnected();
+  return dbRef;
+};
+db.sanitizeForFirebase = sanitizeForFirebase;
 
 module.exports = db;
+

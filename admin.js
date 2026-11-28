@@ -27,7 +27,7 @@ function showAdminToast(message, type = 'info') {
 
   const toast = document.createElement('div');
   toast.className = `toast toast-${type}`;
-  
+
   let icon = 'fa-circle-info';
   if (type === 'success') icon = 'fa-circle-check';
   if (type === 'error') icon = 'fa-circle-exclamation';
@@ -68,12 +68,19 @@ function formatDateTime(isoString) {
 
 function openModal(modalId) {
   const modal = document.getElementById(modalId);
-  if (modal) modal.classList.add('active');
+  if (modal) {
+    modal.classList.add('active');
+    document.body.classList.add('modal-open');
+  }
 }
 
 function closeModal(modalId) {
   const modal = document.getElementById(modalId);
   if (modal) modal.classList.remove('active');
+  const activeModals = document.querySelectorAll('.modal-overlay.active');
+  if (!activeModals || activeModals.length === 0) {
+    document.body.classList.remove('modal-open');
+  }
 }
 
 async function adminFetch(endpoint, options = {}) {
@@ -165,7 +172,10 @@ function navigateAdminView(viewId) {
     viewAdminSupport: 'Support Desk & Tickets',
     viewAdminLogs: 'Administrative Audit Trail',
     viewAdminSocial: 'Social Media & Community Channels',
-    viewAdminSms: 'SMS Alert Revenue & Audit'
+    viewAdminSms: 'SMS Alert Revenue & Audit',
+    viewAdminOtp: 'OTP Profit & Audit Tracking',
+    viewAdminCrypto: 'Cryptocurrency Management & Fee Reports',
+    viewAdminReferrals: 'Referral Program & Campaigns'
   };
   document.getElementById('adminPageHeadline').innerText = titles[viewId] || 'Admin Console';
 
@@ -180,15 +190,18 @@ function navigateAdminView(viewId) {
   if (viewId === 'viewAdminLogs') loadAdminAuditLogs();
   if (viewId === 'viewAdminSocial') loadAdminSocialLinks();
   if (viewId === 'viewAdminSms') loadAdminSmsRevenue();
+  if (viewId === 'viewAdminOtp') loadAdminOtpFinancials();
+  if (viewId === 'viewAdminCrypto') loadAdminCryptoManagement();
+  if (viewId === 'viewAdminReferrals') loadAdminReferrals();
 }
 
 // -------------------------------------------------------------
 // EVENT LISTENERS
 // -------------------------------------------------------------
 function setupAdminEventListeners() {
-  
+
   // Toggle Admin Password Visibility
-  document.getElementById('toggleAdminPass')?.addEventListener('click', function() {
+  document.getElementById('toggleAdminPass')?.addEventListener('click', function () {
     const input = document.getElementById('adminPassword');
     const isPass = input.type === 'password';
     input.type = isPass ? 'text' : 'password';
@@ -335,16 +348,16 @@ function setupAdminEventListeners() {
 
   // Open Add Plan Modal
   function openAddPlanModal() {
-  // Reset form fields
-  const form = document.getElementById('adminAddPlanForm');
-  if (form) form.reset();
-  // Clear profit preview
-  const profitEl = document.getElementById('addProfitPreview');
-  if (profitEl) profitEl.innerText = '+₦0.00';
-  openModal('adminAddPlanModal');
-}
-window.openAddPlanModal = openAddPlanModal;
-document.getElementById('btnOpenAddPlanModal')?.addEventListener('click', openAddPlanModal);
+    // Reset form fields
+    const form = document.getElementById('adminAddPlanForm');
+    if (form) form.reset();
+    // Clear profit preview
+    const profitEl = document.getElementById('addProfitPreview');
+    if (profitEl) profitEl.innerText = '+₦0.00';
+    openModal('adminAddPlanModal');
+  }
+  window.openAddPlanModal = openAddPlanModal;
+  document.getElementById('btnOpenAddPlanModal')?.addEventListener('click', openAddPlanModal);
 
   // Live Profit Calculation for Edit Modal
   const updateEditProfit = () => {
@@ -583,11 +596,22 @@ document.getElementById('btnOpenAddPlanModal')?.addEventListener('click', openAd
       showAdminToast(data.message || 'Failed to save social channel', 'error');
     }
   });
+
+  // OTP Financial Filter Listeners
+  document.getElementById('admOtpTimeframe')?.addEventListener('change', (e) => {
+    const rangeContainer = document.getElementById('admOtpDateRangeContainer');
+    if (rangeContainer) {
+      rangeContainer.style.display = e.target.value === 'custom' ? 'flex' : 'none';
+    }
+    loadAdminOtpFinancials();
+  });
+  document.getElementById('admOtpStatusFilter')?.addEventListener('change', loadAdminOtpFinancials);
+  document.getElementById('admOtpPurposeFilter')?.addEventListener('change', loadAdminOtpFinancials);
 }
 
 function debounce(func, wait) {
   let timeout;
-  return function(...args) {
+  return function (...args) {
     clearTimeout(timeout);
     timeout = setTimeout(() => func.apply(this, args), wait);
   };
@@ -663,12 +687,43 @@ async function loadAdminOverview() {
 
   // Render Chart
   renderAdminChart(data.chartData || []);
+
+  // Load Strowallet Virtual Account Suspension Status
+  loadAdminVaStatus();
 }
+
+async function loadAdminVaStatus() {
+  try {
+    const { ok, data } = await adminFetch('/admin/virtual-accounts/status');
+    if (!ok || !data.success) return;
+    const badgeEl = document.getElementById('adminVaSuspensionBadge');
+    const heldEl = document.getElementById('adminVaSuspensionHeldCount');
+    if (badgeEl) {
+      if (data.suspended) {
+        badgeEl.className = 'badge';
+        badgeEl.style.background = '#ef4444';
+        badgeEl.style.color = '#FFF';
+        badgeEl.innerText = 'TEMPORARILY SUSPENDED';
+      } else {
+        badgeEl.className = 'badge';
+        badgeEl.style.background = '#10b981';
+        badgeEl.style.color = '#060B19';
+        badgeEl.innerText = 'ACTIVE';
+      }
+    }
+    if (heldEl) {
+      heldEl.innerText = `Held Transfers: ${data.heldTransfersCount || 0}`;
+    }
+  } catch (err) {
+    console.warn('[Admin VA Status] Load error:', err);
+  }
+}
+window.loadAdminVaStatus = loadAdminVaStatus;
 
 // -------------------------------------------------------------
 // 1B. FINANCIAL SUMMARY & TOTAL PROFIT LEDGER (REQUIREMENT 1)
 // -------------------------------------------------------------
-window.loadAdminFinancialSummary = async function(selectedTimeframe = 'allTime', forceRefresh = false) {
+window.loadAdminFinancialSummary = async function (selectedTimeframe = 'allTime', forceRefresh = false) {
   const refreshBtn = document.getElementById('btnRefreshFinancialSummary');
   const refreshIcon = refreshBtn?.querySelector('i');
   if (refreshIcon) refreshIcon.classList.add('fa-spin');
@@ -935,7 +990,7 @@ async function loadAdminUsers() {
   }
 }
 
-window.openBalanceModal = function(user) {
+window.openBalanceModal = function (user) {
   AdminState.selectedUserForAdj = user;
   document.getElementById('adjUserName').innerText = `${user.fullName} (${user.email})`;
   document.getElementById('adjUserBalance').innerText = formatNaira(user.walletBalance);
@@ -944,7 +999,7 @@ window.openBalanceModal = function(user) {
   openModal('adminBalanceModal');
 };
 
-window.toggleUserStatus = async function(userId, newStatus) {
+window.toggleUserStatus = async function (userId, newStatus) {
   if (!confirm(`Are you sure you want to set this user status to ${newStatus.toUpperCase()}?`)) return;
 
   const { ok, data } = await adminFetch(`/admin/users/${userId}/status`, {
@@ -1066,7 +1121,7 @@ async function loadAdminPricing() {
   }
 }
 
-window.openEditPriceModal = function(plan) {
+window.openEditPriceModal = function (plan) {
   AdminState.selectedPlanForEdit = plan;
   document.getElementById('editPlanNetwork').value = plan.network || 'MTN';
   document.getElementById('editPlanType').value = plan.planType || 'SME';
@@ -1090,7 +1145,7 @@ window.openEditPriceModal = function(plan) {
   openModal('adminEditPriceModal');
 };
 
-window.togglePlanStatus = async function(planId, newStatus, planName) {
+window.togglePlanStatus = async function (planId, newStatus, planName) {
   const isActivating = newStatus === 'active';
   const actionText = isActivating ? 'reactivate' : 'suspend';
   const displayName = planName ? ` "${planName}"` : '';
@@ -1110,7 +1165,7 @@ window.togglePlanStatus = async function(planId, newStatus, planName) {
   }
 };
 
-window.deletePlan = async function(planId, planName) {
+window.deletePlan = async function (planId, planName) {
   const displayName = planName ? ` "${planName}"` : '';
   if (!confirm(`Are you sure you want to delete this plan${displayName}?\n\nThis action cannot be undone and will immediately remove the plan from the database, Admin Panel, and User Interface.`)) {
     return;
@@ -1164,7 +1219,7 @@ async function loadAdminSupportTickets() {
   }
 }
 
-window.openAdminTicketChat = async function(ticketId, ticketNumber, subject, customerName) {
+window.openAdminTicketChat = async function (ticketId, ticketNumber, subject, customerName) {
   AdminState.activeAdminTicketId = ticketId;
   document.getElementById('admChatTicketNumber').innerText = `Ticket #${ticketNumber}`;
   document.getElementById('admChatTicketSubject').innerText = subject;
@@ -1275,7 +1330,7 @@ async function loadAdminSocialLinks() {
   }
 }
 
-window.openAddSocialModal = function() {
+window.openAddSocialModal = function () {
   document.getElementById('adminSocialForm').reset();
   document.getElementById('socialEditId').value = '';
   document.getElementById('adminSocialModalTitle').innerText = 'Add Social Media Channel';
@@ -1284,7 +1339,7 @@ window.openAddSocialModal = function() {
   openModal('adminSocialModal');
 };
 
-window.openEditSocialModal = function(link) {
+window.openEditSocialModal = function (link) {
   document.getElementById('socialEditId').value = link.id;
   document.getElementById('adminSocialModalTitle').innerText = `Edit ${link.platform} Channel`;
   document.getElementById('socialPlatform').value = link.platform || 'WhatsApp';
@@ -1296,7 +1351,7 @@ window.openEditSocialModal = function(link) {
   openModal('adminSocialModal');
 };
 
-window.toggleSocialLinkStatus = async function(linkId) {
+window.toggleSocialLinkStatus = async function (linkId) {
   const { ok, data } = await adminFetch(`/admin/social-links/${linkId}/toggle`, { method: 'POST' });
   if (ok && data.success) {
     showAdminToast(data.message || 'Social link status updated', 'success');
@@ -1306,7 +1361,7 @@ window.toggleSocialLinkStatus = async function(linkId) {
   }
 };
 
-window.deleteSocialLink = async function(linkId, platform) {
+window.deleteSocialLink = async function (linkId, platform) {
   if (!confirm(`Are you sure you want to remove the ${platform} social media channel?`)) return;
   const { ok, data } = await adminFetch(`/admin/social-links/${linkId}`, { method: 'DELETE' });
   if (ok && data.success) {
@@ -1471,7 +1526,7 @@ function renderAdminWithdrawalsTable(withdrawals) {
     const charge = parseFloat(w.charge || 20.00);
     const providerFee = parseFloat(w.providerFee || 10.00);
     const stampDuty = parseFloat(w.stampDuty !== undefined ? w.stampDuty : (amt >= 10000 ? 50.00 : 0.00));
-    
+
     let profit = (charge - providerFee) + stampDuty;
     if (w.profit !== undefined && w.profit !== null) {
       const storedProfit = parseFloat(w.profit);
@@ -1563,9 +1618,9 @@ async function loadAdminDeposits() {
           <td><span class="badge ${badgeClass}">${dep.status}</span></td>
           <td>
             ${credited
-              ? '<span class="badge badge-success" style="font-size: 0.72rem;"><i class="fa-solid fa-check"></i> YES</span>'
-              : '<span class="badge badge-warning" style="font-size: 0.72rem;">NO</span>'
-            }
+          ? '<span class="badge badge-success" style="font-size: 0.72rem;"><i class="fa-solid fa-check"></i> YES</span>'
+          : '<span class="badge badge-warning" style="font-size: 0.72rem;">NO</span>'
+        }
           </td>
           <td style="font-size: 0.8rem; color: var(--text-muted);">${formatDateTime(dep.createdAt)}</td>
           <td>
@@ -1588,7 +1643,7 @@ async function loadAdminDeposits() {
   }
 }
 
-window.quickLookupAdminDeposit = function(ref) {
+window.quickLookupAdminDeposit = function (ref) {
   const input = document.getElementById('adminDepositLookupInput');
   if (input) input.value = ref;
   lookupAdminDeposit(ref);
@@ -1701,7 +1756,7 @@ async function lookupAdminDeposit(query) {
   }
 }
 
-window.reconcileAdminDeposit = async function(reference) {
+window.reconcileAdminDeposit = async function (reference) {
   if (!reference) return;
   if (!confirm(`Reconcile and credit wallet for transaction reference "${reference}"? This action is idempotent and safe.`)) {
     return;
@@ -1744,7 +1799,7 @@ function escapeAdminHtml(str) {
   return div.innerHTML;
 }
 
-window.loadAdminSmsRevenue = async function() {
+window.loadAdminSmsRevenue = async function () {
   const tbody = document.getElementById('admSmsTableBody');
   if (tbody) {
     tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 24px; color: var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> Loading SMS revenue and audit records...</td></tr>';
@@ -1819,5 +1874,839 @@ window.loadAdminSmsRevenue = async function() {
     }
   }
 };
+
+// =============================================================
+// OTP FINANCIAL & PROFIT TRACKING (Requirement 5)
+// =============================================================
+window.loadAdminOtpFinancials = async function () {
+  const tbody = document.getElementById('admOtpTableBody');
+  if (tbody) {
+    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 24px; color: var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> Loading OTP financial audit data...</td></tr>';
+  }
+
+  try {
+    const timeframe = document.getElementById('admOtpTimeframe')?.value || 'all';
+    const startDate = document.getElementById('admOtpStartDate')?.value || '';
+    const endDate = document.getElementById('admOtpEndDate')?.value || '';
+    const status = document.getElementById('admOtpStatusFilter')?.value || 'all';
+    const purpose = document.getElementById('admOtpPurposeFilter')?.value || 'all';
+
+    const params = new URLSearchParams();
+    if (timeframe && timeframe !== 'all') params.append('timeframe', timeframe);
+    if (startDate) params.append('startDate', startDate);
+    if (endDate) params.append('endDate', endDate);
+    if (status && status !== 'all') params.append('status', status);
+    if (purpose && purpose !== 'all') params.append('purpose', purpose);
+
+    const queryStr = params.toString() ? `?${params.toString()}` : '';
+
+    let res = await adminFetch(`/admin/otp-financials${queryStr}`);
+    if (!res.ok && res.status === 404) {
+      res = await adminFetch(`/otp-financials${queryStr}`);
+    }
+
+    const { ok, data } = res;
+    if (!ok || !data || data.success === false) {
+      if (tbody) {
+        tbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding: 24px; color: var(--status-error);">${escapeAdminHtml(data?.message || 'Failed to load OTP financial data.')}</td></tr>`;
+      }
+      return;
+    }
+
+    const summary = data.summary || data;
+    const records = data.records || data.transactions || data.recentTransactions || [];
+
+    // Master Financial Cards (Requirement 7)
+    const totalTransactions = summary.totalTransactions !== undefined ? summary.totalTransactions : (records ? records.length : 0);
+    const successfulCount = summary.successfulCount ?? summary.counts?.successful ?? 0;
+    const failedCount = summary.failedCount ?? summary.counts?.failed ?? 0;
+    const pendingCount = summary.pendingCount ?? summary.counts?.pending ?? 0;
+
+    const totalSent = summary.totalOtpsSent !== undefined ? summary.totalOtpsSent : (summary.totalSent !== undefined ? summary.totalSent : 0);
+    const totalCharges = summary.totalBillingRevenue !== undefined ? summary.totalBillingRevenue : (summary.totalCustomerCharges !== undefined ? summary.totalCustomerCharges : 0);
+    const totalCosts = summary.totalProviderCosts !== undefined ? summary.totalProviderCosts : 0;
+    const totalProfit = summary.totalProfit !== undefined ? summary.totalProfit : 0;
+
+    const totalTxEl = document.getElementById('admOtpTotalTransactions');
+    const totalSentEl = document.getElementById('admOtpTotalSent');
+    const successCountEl = document.getElementById('admOtpSuccessCount');
+    const failedCountEl = document.getElementById('admOtpFailedCount');
+    const pendingCountEl = document.getElementById('admOtpPendingCount');
+
+    const totalChargesEl = document.getElementById('admOtpTotalCharges');
+    const totalCostsEl = document.getElementById('admOtpTotalCosts');
+    const totalProfitEl = document.getElementById('admOtpTotalProfit');
+
+    if (totalTxEl) totalTxEl.innerText = Number(totalTransactions).toLocaleString();
+    if (totalSentEl) totalSentEl.innerText = Number(totalSent).toLocaleString();
+    if (successCountEl) successCountEl.innerText = Number(successfulCount).toLocaleString();
+    if (failedCountEl) failedCountEl.innerText = Number(failedCount).toLocaleString();
+    if (pendingCountEl) pendingCountEl.innerText = Number(pendingCount).toLocaleString();
+
+    if (totalChargesEl) totalChargesEl.innerText = formatNaira(totalCharges);
+    if (totalCostsEl) totalCostsEl.innerText = formatNaira(totalCosts);
+    if (totalProfitEl) totalProfitEl.innerText = formatNaira(totalProfit);
+
+    // Debt Recovery Specific Metrics (Requirement 7)
+    const totalImmediate = summary.totalCollectedImmediately !== undefined ? summary.totalCollectedImmediately : 0;
+    const totalRecovered = summary.totalRecovered !== undefined ? summary.totalRecovered : 0;
+    const totalOutstanding = summary.totalOutstandingDebt !== undefined ? summary.totalOutstandingDebt : 0;
+
+    const totalImmediateEl = document.getElementById('admOtpTotalImmediate');
+    const totalRecoveredEl = document.getElementById('admOtpTotalRecovered');
+    const totalOutstandingEl = document.getElementById('admOtpTotalOutstanding');
+
+    if (totalImmediateEl) totalImmediateEl.innerText = formatNaira(totalImmediate);
+    if (totalRecoveredEl) totalRecoveredEl.innerText = formatNaira(totalRecovered);
+    if (totalOutstandingEl) totalOutstandingEl.innerText = formatNaira(totalOutstanding);
+
+    // Registration Breakdown
+    const regCount = summary.counts?.registration ?? summary.breakdown?.registration?.count ?? summary.registrationCount ?? 0;
+    const regCharges = summary.registrationRecovered ?? summary.registrationOtpCharges ?? summary.breakdown?.registration?.charges ?? 0;
+    const regCosts = summary.registrationProviderCosts ?? Math.round(regCount * 9.00 * 100) / 100;
+    const regOutstanding = summary.registrationOutstanding ?? summary.breakdown?.registration?.outstanding ?? 0;
+    const regProfit = summary.registrationProfit ?? Math.round((regCharges - regCosts) * 100) / 100;
+
+    const regCountEl = document.getElementById('admOtpRegCount');
+    const regChargesEl = document.getElementById('admOtpRegCharges');
+    const regCostsEl = document.getElementById('admOtpRegCosts');
+    const regOutstandingEl = document.getElementById('admOtpRegOutstanding');
+    const regProfitEl = document.getElementById('admOtpRegProfit');
+
+    if (regCountEl) regCountEl.innerText = Number(regCount).toLocaleString();
+    if (regChargesEl) regChargesEl.innerText = formatNaira(regCharges);
+    if (regCostsEl) regCostsEl.innerText = formatNaira(regCosts);
+    if (regOutstandingEl) regOutstandingEl.innerText = formatNaira(regOutstanding);
+    if (regProfitEl) regProfitEl.innerText = formatNaira(regProfit);
+
+    // Forgot Password Breakdown
+    const forgotCount = summary.counts?.forgotPassword ?? summary.breakdown?.forgotPassword?.count ?? summary.forgotPasswordCount ?? 0;
+    const forgotCharges = summary.forgotPasswordOtpCharges ?? summary.breakdown?.forgotPassword?.charges ?? 0;
+    const forgotCosts = summary.forgotPasswordProviderCosts ?? Math.round(forgotCount * 9.00 * 100) / 100;
+    const forgotOutstanding = summary.forgotPasswordOutstanding ?? summary.breakdown?.forgotPassword?.outstanding ?? 0;
+    const forgotProfit = summary.forgotPasswordProfit ?? Math.round((forgotCharges - forgotCosts) * 100) / 100;
+
+    const forgotCountEl = document.getElementById('admOtpForgotCount');
+    const forgotChargesEl = document.getElementById('admOtpForgotCharges');
+    const forgotCostsEl = document.getElementById('admOtpForgotCosts');
+    const forgotOutstandingEl = document.getElementById('admOtpForgotOutstanding');
+    const forgotProfitEl = document.getElementById('admOtpForgotProfit');
+
+    if (forgotCountEl) forgotCountEl.innerText = Number(forgotCount).toLocaleString();
+    if (forgotChargesEl) forgotChargesEl.innerText = formatNaira(forgotCharges);
+    if (forgotCostsEl) forgotCostsEl.innerText = formatNaira(forgotCosts);
+    if (forgotOutstandingEl) forgotOutstandingEl.innerText = formatNaira(forgotOutstanding);
+    if (forgotProfitEl) forgotProfitEl.innerText = formatNaira(forgotProfit);
+
+    // Comprehensive Audit Table (Requirement 7)
+    if (tbody) {
+      if (!records || records.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 24px; color: var(--text-muted);">No OTP SMS transactions recorded matching filter.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = records.map(r => {
+        const isReg = r.type === 'registration';
+        const typeBadge = isReg
+          ? '<span class="badge" style="background: rgba(37, 99, 235, 0.15); color: #60a5fa;"><i class="fa-solid fa-user-plus"></i> Registration</span>'
+          : '<span class="badge" style="background: rgba(0, 208, 156, 0.15); color: #00D09C;"><i class="fa-solid fa-key"></i> Forgot Password</span>';
+
+        const isDelivered = r.status === 'delivered' || r.status === 'sent' || r.status === 'success' || r.status === 'Successful';
+        const statusBadge = isDelivered
+          ? '<span class="badge badge-success"><i class="fa-solid fa-check"></i> Delivered</span>'
+          : (r.status === 'pending'
+            ? '<span class="badge badge-warning"><i class="fa-solid fa-clock"></i> Pending</span>'
+            : `<span class="badge badge-danger">${escapeAdminHtml(r.status || 'Failed')}</span>`);
+
+        // Determine recovery status and badge
+        const charge = parseFloat(r.customerCharge !== undefined ? r.customerCharge : 20.00);
+        let recAmt = parseFloat(r.recoveredAmount || 0);
+        let unrecAmt = r.unrecoveredAmount !== undefined
+          ? parseFloat(r.unrecoveredAmount)
+          : (r.deducted === true ? 0 : charge);
+
+        let recoveryBadge = '';
+        if (r.recoveryStatus === 'collected_immediately' || (r.deducted === true && r.deductionType === 'immediate')) {
+          recAmt = charge;
+          unrecAmt = 0;
+          recoveryBadge = '<span class="badge badge-success" style="background: rgba(0, 208, 156, 0.15); color: #00D09C;"><i class="fa-solid fa-circle-check"></i> Collected Immediately</span>';
+        } else if (r.recoveryStatus === 'recovered' || (r.deducted === true && (r.deductionType === 'pending_deposit' || r.deductionType === 'first_deposit' || r.recoveryStatus === 'recovered'))) {
+          recAmt = charge;
+          unrecAmt = 0;
+          const isImmediate = r.recoveryType === 'immediate_recovery';
+          recoveryBadge = isImmediate
+            ? '<span class="badge badge-success" style="background: rgba(16, 185, 129, 0.15); color: #10B981;"><i class="fa-solid fa-bolt"></i> Immediate Recovery</span>'
+            : '<span class="badge badge-success" style="background: rgba(16, 185, 129, 0.15); color: #10B981;"><i class="fa-solid fa-arrows-rotate"></i> Recovered</span>';
+        } else if (r.recoveryStatus === 'partially_recovered' || (recAmt > 0 && unrecAmt > 0)) {
+          recoveryBadge = '<span class="badge badge-warning" style="background: rgba(245, 158, 11, 0.15); color: #F59E0B;"><i class="fa-solid fa-clock-rotate-left"></i> Partially Recovered</span>';
+        } else {
+          unrecAmt = charge;
+          recAmt = 0;
+          recoveryBadge = '<span class="badge badge-warning" style="background: rgba(239, 68, 68, 0.12); color: #F87171;"><i class="fa-solid fa-hourglass-half"></i> Outstanding Debt</span>';
+        }
+
+        const providerCost = r.providerCost !== undefined ? parseFloat(r.providerCost) : (isDelivered ? 9.00 : 0.00);
+        const profit = r.profit !== undefined ? parseFloat(r.profit) : (isDelivered && recAmt > 0 ? (recAmt - providerCost) : 0.00);
+
+        // Recovery details
+        let recoveryDetailsHtml = '<span style="color: var(--text-muted); font-size: 0.78rem;"><i class="fa-regular fa-clock"></i> Awaiting Funding</span>';
+        if (r.recoveredAt || recAmt > 0) {
+          recoveryDetailsHtml = `
+            <div><i class="fa-regular fa-calendar-check" style="color: var(--accent-emerald);"></i> ${formatDateTime(r.recoveredAt || r.deductedAt || r.updatedAt)}</div>
+            ${r.walletDebitTxId ? `<div style="font-size: 0.72rem; color: var(--accent-blue-light); font-family: var(--font-mono);"><i class="fa-solid fa-receipt"></i> ${escapeAdminHtml(r.walletDebitTxId)}</div>` : ''}
+            ${r.recoveryTxReference ? `<div style="font-size: 0.7rem; color: var(--text-muted); font-family: var(--font-mono);">Ref: ${escapeAdminHtml(r.recoveryTxReference)}</div>` : ''}
+          `;
+        }
+
+        // Customer display
+        const customerInfoHtml = `
+          <div style="font-weight: 600; color: #FFF; font-family: var(--font-mono); font-size: 0.85rem;">${escapeAdminHtml(r.phone || '-')}</div>
+          ${r.userFullName ? `<div style="font-size: 0.78rem; color: var(--text-secondary);">${escapeAdminHtml(r.userFullName)}</div>` : ''}
+          ${r.userId ? `<div style="font-size: 0.72rem; color: var(--text-muted); font-family: var(--font-mono);">ID: ${escapeAdminHtml(r.userId)}</div>` : ''}
+        `;
+
+        return `
+          <tr>
+            <td style="font-family: var(--font-mono); font-size: 0.8rem; font-weight: 700;">
+              <div>${escapeAdminHtml(r.id || '-')}</div>
+              <button class="btn btn-sm btn-icon" style="padding: 2px 6px; font-size: 0.7rem; margin-top: 2px;" onclick="navigator.clipboard?.writeText('${escapeAdminHtml(r.id || '')}'); showAdminToast('Reference copied', 'info');" title="Copy Reference">
+                <i class="fa-regular fa-copy"></i> Copy
+              </button>
+            </td>
+            <td>${customerInfoHtml}</td>
+            <td>${typeBadge}</td>
+            <td style="font-family: var(--font-mono); color: var(--accent-emerald); font-weight: 700;">${formatNaira(charge)}</td>
+            <td style="font-family: var(--font-mono); color: #EF4444; font-weight: 700;">${formatNaira(providerCost)}</td>
+            <td style="font-family: var(--font-mono); color: ${profit > 0 ? '#10B981' : (profit < 0 ? '#EF4444' : 'var(--text-muted)')}; font-weight: 700;">${profit > 0 ? '+' : ''}${formatNaira(profit)}</td>
+            <td>${statusBadge}</td>
+            <td>${recoveryBadge}</td>
+            <td>${recoveryDetailsHtml}</td>
+            <td style="font-size: 0.8rem; color: var(--text-muted);">${formatDateTime(r.createdAt)}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+  } catch (err) {
+    console.error('loadAdminOtpFinancials Error:', err);
+    if (tbody) {
+      tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding: 24px; color: var(--status-error);">Connection error loading OTP financial records.</td></tr>';
+    }
+  }
+};
+
+window.resetAdminOtpFilters = function () {
+  const tf = document.getElementById('admOtpTimeframe');
+  if (tf) tf.value = 'all';
+  const sd = document.getElementById('admOtpStartDate');
+  if (sd) sd.value = '';
+  const ed = document.getElementById('admOtpEndDate');
+  if (ed) ed.value = '';
+  const sf = document.getElementById('admOtpStatusFilter');
+  if (sf) sf.value = 'all';
+  const pf = document.getElementById('admOtpPurposeFilter');
+  if (pf) pf.value = 'all';
+  const container = document.getElementById('admOtpDateRangeContainer');
+  if (container) container.style.display = 'none';
+
+  loadAdminOtpFinancials();
+};
+
+// =============================================================
+// CRYPTOCURRENCY MANAGEMENT & FEE REPORTS (ZIIROPAY LIVE INTEGRATION)
+// =============================================================
+
+/**
+ * Master initializer for Admin Crypto Management view
+ */
+async function loadAdminCryptoManagement(forceRefresh = false) {
+  try {
+    await Promise.allSettled([
+      loadAdminCryptoStatus(),
+      loadAdminCryptoSettings(),
+      loadAdminCryptoFeeReport()
+    ]);
+    if (forceRefresh) {
+      showAdminToast('Cryptocurrency status and reports refreshed.', 'success');
+    }
+  } catch (err) {
+    console.error('loadAdminCryptoManagement error:', err);
+    showAdminToast('Failed to refresh some cryptocurrency modules.', 'warning');
+  }
+}
+
+/**
+ * 1. Load Live Ziiropay Connection Status & Health Audit (Requirement 11)
+ */
+async function loadAdminCryptoStatus() {
+  const badgeEl = document.getElementById('admCryptoStatusBadge');
+  const modeEl = document.getElementById('admCryptoProviderMode');
+  const balEl = document.getElementById('admCryptoMasterBalance');
+  const coinsEl = document.getElementById('admCryptoAvailCoins');
+  const chainsEl = document.getElementById('admCryptoChainsCount');
+  const noticeEl = document.getElementById('admCryptoProviderRateNotice');
+
+  try {
+    const { ok, data } = await adminFetch('/admin/crypto/status');
+    if (!ok || !data?.success) {
+      if (badgeEl) {
+        badgeEl.innerHTML = `<span class="badge" style="background: rgba(239, 68, 68, 0.15); color: #f87171;"><i class="fa-solid fa-triangle-exclamation"></i> API Error</span>`;
+      }
+      if (noticeEl) {
+        noticeEl.innerHTML = `
+          <div style="font-size: 0.82rem; font-weight: 700; color: #f87171; display: flex; align-items: center; gap: 8px;">
+            <i class="fa-solid fa-triangle-exclamation"></i> Ziiropay Connection Error
+          </div>
+          <p style="font-size: 0.8rem; color: #fca5a5; margin: 4px 0 0 0;">
+            ${escapeAdminHtml(data?.message || 'Failed to communicate with Ziiropay API.')}
+          </p>
+        `;
+      }
+      return;
+    }
+
+    const s = data.status || {};
+
+    if (badgeEl) {
+      if (s.connected) {
+        badgeEl.innerHTML = `<span class="badge" style="background: rgba(0, 208, 156, 0.15); color: #00D09C;"><i class="fa-solid fa-circle-check"></i> Connected & Live (${s.latencyMs || 0}ms)</span>`;
+      } else {
+        badgeEl.innerHTML = `<span class="badge" style="background: rgba(239, 68, 68, 0.15); color: #f87171;"><i class="fa-solid fa-circle-xmark"></i> ${escapeAdminHtml(s.error || 'Connection Failed')}</span>`;
+      }
+    }
+
+    if (modeEl) modeEl.innerText = `Ziiropay (mode: ${s.mode || 'live'})`;
+    if (balEl) balEl.innerText = `$${Number(s.masterBalanceUsd || 0).toFixed(2)} USD`;
+
+    if (coinsEl && Array.isArray(s.coins)) {
+      coinsEl.innerText = s.coins.map(c => c.token).join(', ') || 'USDT, USDC';
+    }
+
+    if (chainsEl && Array.isArray(s.coins)) {
+      const allChains = new Set();
+      s.coins.forEach(c => (c.chains || []).forEach(ch => allChains.add(ch)));
+      chainsEl.innerText = `${allChains.size} Supported Networks`;
+    }
+
+    if (noticeEl) {
+      const rateStatus = s.providerRateStatus || {};
+      noticeEl.innerHTML = `
+        <div style="font-size: 0.82rem; font-weight: 700; color: var(--accent-blue-light); display: flex; align-items: center; gap: 8px;">
+          <i class="fa-solid fa-circle-info"></i> Provider Rate Source & Limitation Audit (Requirement 5.A)
+        </div>
+        <p style="font-size: 0.8rem; color: var(--text-secondary); margin: 6px 0 0 0; line-height: 1.5;">
+          <strong style="color: #FFF;">Provider Settlement Currency:</strong> ${escapeAdminHtml(rateStatus.settlementCurrency || 'USD')}<br>
+          <strong style="color: #FFF;">Rate Endpoint Status:</strong> ${escapeAdminHtml(rateStatus.message || 'Ziiropay operates natively in token/USD units. Direct NGN market conversion rate is not provided by Ziiropay.')}<br>
+          <strong style="color: #FFF;">Status Compliance:</strong> As required by STRICTWALLET specification, this provider limitation is audited transparently without fabricating false provider rates. Customer conversion rates are independently configured below.
+        </p>
+      `;
+    }
+  } catch (err) {
+    console.error('loadAdminCryptoStatus error:', err);
+    if (badgeEl) {
+      badgeEl.innerHTML = `<span class="badge" style="background: rgba(239, 68, 68, 0.15); color: #f87171;"><i class="fa-solid fa-triangle-exclamation"></i> Network Failed</span>`;
+    }
+  }
+}
+
+/**
+ * 2. Load Customer Conversion Rates & USD/NGN Setting (Requirements 5.B & 6)
+ */
+async function loadAdminCryptoSettings() {
+  try {
+    const { ok, data } = await adminFetch('/admin/crypto/settings');
+    if (!ok || !data?.success) return;
+
+    const s = data.settings || {};
+    const rates = s.customerRates || {};
+    const usdNgn = Number(s.usdNgnRate) || 1500;
+    const usdtRate = Number(rates.USDT) || 1550;
+    const usdcRate = Number(rates.USDC) || 1545;
+
+    const inputUsdt = document.getElementById('admRateUsdt');
+    const inputUsdc = document.getElementById('admRateUsdc');
+    const inputUsdNgn = document.getElementById('admRateUsdNgn');
+    const autoCreditCheckbox = document.getElementById('admCryptoAutoCredit');
+    const metaEl = document.getElementById('admCryptoSettingsMeta');
+
+    if (inputUsdt) inputUsdt.value = usdtRate;
+    if (inputUsdc) inputUsdc.value = usdcRate;
+    if (inputUsdNgn) inputUsdNgn.value = usdNgn;
+    if (autoCreditCheckbox) autoCreditCheckbox.checked = s.autoCreditWithAdminRate === true;
+
+    if (metaEl) {
+      const dateStr = s.updatedAt ? formatDateTime(s.updatedAt) : 'Never';
+      const userStr = s.updatedBy ? `by ${escapeAdminHtml(s.updatedBy)}` : '';
+      const sourceStr = s.rateSource || 'Administrator Configured (Manual Rate)';
+      metaEl.innerHTML = `<strong>Rate Source:</strong> ${escapeAdminHtml(sourceStr)}<br><strong>Last Updated:</strong> ${dateStr} ${userStr}`;
+    }
+
+    updateAdminIllustration(usdtRate, usdNgn);
+  } catch (err) {
+    console.error('loadAdminCryptoSettings error:', err);
+  }
+}
+
+/**
+ * Update illustration values based on current rates
+ */
+function updateAdminIllustration(usdtRate, usdNgnRate) {
+  const feeEl = document.getElementById('admIllustrationFeeNaira');
+  const grossEl = document.getElementById('admIllustrationGross');
+  const netEl = document.getElementById('admIllustrationNet');
+
+  const feeNaira = 1.00 * usdNgnRate;
+  const grossNaira = 100 * usdtRate;
+  const netNaira = Math.max(0, grossNaira - feeNaira);
+
+  if (feeEl) feeEl.innerText = `₦${feeNaira.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (grossEl) grossEl.innerText = `₦${grossNaira.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Gross`;
+  if (netEl) netEl.innerText = `₦${netNaira.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/**
+ * Save Customer Rates & USD/NGN Exchange Rate (Requirements 5.B & 6)
+ */
+async function saveAdminCryptoSettings(e) {
+  if (e) e.preventDefault();
+
+  const usdtRate = parseFloat(document.getElementById('admRateUsdt')?.value);
+  const usdcRate = parseFloat(document.getElementById('admRateUsdc')?.value);
+  const usdNgnRate = parseFloat(document.getElementById('admRateUsdNgn')?.value);
+  const autoCredit = document.getElementById('admCryptoAutoCredit')?.checked === true;
+  const btn = document.getElementById('btnSaveCryptoSettings');
+
+  if (isNaN(usdtRate) || usdtRate <= 0 || isNaN(usdcRate) || usdcRate <= 0) {
+    showAdminToast('Please provide valid positive rates for USDT and USDC.', 'warning');
+    return;
+  }
+  if (isNaN(usdNgnRate) || usdNgnRate <= 0) {
+    showAdminToast('Please provide a valid USD-to-NGN exchange rate.', 'warning');
+    return;
+  }
+
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Saving Rates...`;
+  }
+
+  try {
+    const { ok, data } = await adminFetch('/admin/crypto/settings', {
+      method: 'POST',
+      body: JSON.stringify({
+        customerRates: {
+          USDT: usdtRate,
+          USDC: usdcRate
+        },
+        usdNgnRate: usdNgnRate,
+        autoCreditWithAdminRate: autoCredit,
+        autoConvertEnabled: true
+      })
+    });
+
+    if (ok && data?.success) {
+      showAdminToast('Customer conversion rates and USD/NGN exchange rate updated successfully!', 'success');
+      loadAdminCryptoSettings();
+    } else {
+      showAdminToast(data?.message || 'Failed to update cryptocurrency rates.', 'error');
+    }
+  } catch (err) {
+    console.error('saveAdminCryptoSettings error:', err);
+    showAdminToast(`Network error: ${err.message}`, 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+}
+
+/**
+ * 3. Load Independent Fee Report & Ledger (Requirement 8)
+ */
+async function loadAdminCryptoFeeReport() {
+  const tokenFilter = document.getElementById('admCryptoTokenFilter')?.value || 'all';
+  const searchFilter = document.getElementById('admCryptoSearchInput')?.value || '';
+
+  const totalCountEl = document.getElementById('admCryptoTotalCount');
+  const feesUsdEl = document.getElementById('admCryptoTotalFeesUsd');
+  const feesNgnEl = document.getElementById('admCryptoTotalFeesNgn');
+  const grossNgnEl = document.getElementById('admCryptoTotalGrossNgn');
+
+  const coinTbody = document.getElementById('admCryptoFeesByCoinBody');
+  const dateTbody = document.getElementById('admCryptoFeesByDateBody');
+  const convTbody = document.getElementById('admCryptoConversionsTableBody');
+
+  try {
+    const query = new URLSearchParams({
+      token: tokenFilter,
+      search: searchFilter
+    });
+
+    const { ok, data } = await adminFetch(`/admin/crypto/fee-report?${query.toString()}`);
+    if (!ok || !data?.success) {
+      if (convTbody) {
+        convTbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding: 24px; color: #f87171;">Failed to load conversion fee records.</td></tr>`;
+      }
+      return;
+    }
+
+    const sum = data.summary || {};
+
+    if (totalCountEl) totalCountEl.innerText = (sum.totalConversions || 0).toLocaleString();
+    if (feesUsdEl) feesUsdEl.innerText = `$${Number(sum.totalFeesUsd || 0).toFixed(2)}`;
+    if (feesNgnEl) feesNgnEl.innerText = formatNaira(sum.totalFeesNaira || 0);
+    if (grossNgnEl) grossNgnEl.innerText = formatNaira(sum.totalGrossNaira || 0);
+
+    // Grouped by Coin
+    if (coinTbody) {
+      const coins = Object.values(data.groupedByCoin || {});
+      if (coins.length === 0) {
+        coinTbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding: 18px; color: var(--text-muted);">No conversion fees recorded yet</td></tr>`;
+      } else {
+        coinTbody.innerHTML = coins.map(c => `
+          <tr>
+            <td><strong style="color: #FFF;">${escapeAdminHtml(c.token)}</strong></td>
+            <td>${(c.count || 0).toLocaleString()}</td>
+            <td style="font-family: var(--font-mono);">${c.totalCryptoAmount} ${escapeAdminHtml(c.token)}</td>
+            <td style="font-family: var(--font-mono); color: var(--accent-emerald); font-weight: 700;">$${Number(c.totalFeesUsd || 0).toFixed(2)}</td>
+            <td style="font-family: var(--font-mono); color: #60a5fa; font-weight: 700;">${formatNaira(c.totalFeesNaira || 0)}</td>
+          </tr>
+        `).join('');
+      }
+    }
+
+    // Grouped by Date
+    if (dateTbody) {
+      const dates = Object.values(data.groupedByDate || {});
+      if (dates.length === 0) {
+        dateTbody.innerHTML = `<tr><td colspan="4" style="text-align:center; padding: 18px; color: var(--text-muted);">No conversion fees recorded yet</td></tr>`;
+      } else {
+        dateTbody.innerHTML = dates.map(d => `
+          <tr>
+            <td style="font-size: 0.82rem; color: #FFF;">${escapeAdminHtml(d.date)}</td>
+            <td>${(d.count || 0).toLocaleString()}</td>
+            <td style="font-family: var(--font-mono); color: var(--accent-emerald); font-weight: 700;">$${Number(d.totalFeesUsd || 0).toFixed(2)}</td>
+            <td style="font-family: var(--font-mono); color: #60a5fa; font-weight: 700;">${formatNaira(d.totalFeesNaira || 0)}</td>
+          </tr>
+        `).join('');
+      }
+    }
+
+    // Conversions Ledger Table
+    if (convTbody) {
+      const list = data.conversions || [];
+      if (list.length === 0) {
+        convTbody.innerHTML = `
+          <tr>
+            <td colspan="10" style="text-align: center; padding: 36px 14px; color: var(--text-muted);">
+              <i class="fa-solid fa-receipt" style="font-size: 2rem; opacity: 0.35; margin-bottom: 8px; display: block;"></i>
+              No cryptocurrency conversions recorded yet. Incoming deposits confirmed by Ziiropay will automatically show here with $1 platform fees audited.
+            </td>
+          </tr>
+        `;
+      } else {
+        convTbody.innerHTML = list.map(c => {
+          const statusBadge = getAdminCryptoStatusBadge(c.status);
+          const dateStr = c.createdAt ? formatDateTime(c.createdAt) : 'N/A';
+          const grossNaira = Number(c.grossNaira || 0);
+          const feeNaira = Number(c.feeNaira || (1.00 * (Number(c.usdNgnRate) || 1500)));
+          const credited = Number(c.creditedAmount || c.netCreditedNaira || 0);
+          const usdRate = Number(c.usdNgnRate || 1500);
+
+          return `
+            <tr>
+              <td style="font-size: 0.8rem; color: var(--text-muted); white-space: nowrap;">${dateStr}</td>
+              <td>
+                <div style="font-family: var(--font-mono); font-size: 0.78rem; font-weight: 700; color: #FFF;" title="${escapeAdminHtml(c.reference || '')}">
+                  ${escapeAdminHtml((c.reference || '-').slice(0, 18))}...
+                </div>
+                ${c.hash ? `<div style="font-size: 0.7rem; color: var(--text-muted);" title="${escapeAdminHtml(c.hash)}">Tx: ${escapeAdminHtml(c.hash.slice(0, 14))}...</div>` : ''}
+              </td>
+              <td>
+                <div style="font-weight: 600; color: #FFF; font-size: 0.84rem;">${escapeAdminHtml(c.userName || c.userFullName || 'User')}</div>
+                <div style="font-size: 0.72rem; color: var(--text-muted);">${escapeAdminHtml(c.userEmail || c.userPhone || c.userId || '')}</div>
+              </td>
+              <td>
+                <strong style="color: #FFF;">${escapeAdminHtml(c.token || 'USDT')}</strong>
+                <span style="font-size: 0.72rem; background: rgba(56, 189, 248, 0.12); color: var(--accent-blue-light); padding: 2px 6px; border-radius: 4px; margin-left: 4px;">${escapeAdminHtml(c.chain || '-')}</span>
+              </td>
+              <td style="font-family: var(--font-mono); font-weight: 700; color: #FFF;">
+                ${c.cryptoAmount != null ? `${c.cryptoAmount} ${escapeAdminHtml(c.token || '')}` : '-'}
+              </td>
+              <td style="font-family: var(--font-mono); color: #FFF;">${formatNaira(grossNaira)}</td>
+              <td style="font-family: var(--font-mono); color: #f87171; font-weight: 600;">
+                -${formatNaira(feeNaira)} <span style="font-size: 0.7rem; color: var(--text-muted);">($1)</span>
+              </td>
+              <td style="font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-secondary);">₦${usdRate.toLocaleString()}</td>
+              <td style="font-family: var(--font-mono); font-weight: 700; color: var(--accent-emerald); font-size: 0.95rem;">
+                ${formatNaira(credited)}
+              </td>
+              <td>${statusBadge}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+    }
+  } catch (err) {
+    console.error('loadAdminCryptoFeeReport error:', err);
+    if (convTbody) {
+      convTbody.innerHTML = `<tr><td colspan="10" style="text-align:center; padding: 20px; color: #f87171;">Connection error loading reports: ${escapeAdminHtml(err.message)}</td></tr>`;
+    }
+  }
+}
+
+/**
+ * Status badge for admin conversion ledger
+ */
+function getAdminCryptoStatusBadge(status) {
+  const s = String(status || '').toLowerCase();
+  if (s === 'successful' || s === 'completed') {
+    return `<span class="badge" style="background: rgba(0, 208, 156, 0.15); color: #00D09C; border: 1px solid rgba(0, 208, 156, 0.3);"><i class="fa-solid fa-check"></i> Successful</span>`;
+  }
+  if (s === 'detected' || s === 'received') {
+    return `<span class="badge" style="background: rgba(56, 189, 248, 0.15); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.3);"><i class="fa-solid fa-satellite-dish"></i> Detected</span>`;
+  }
+  if (s === 'confirming') {
+    return `<span class="badge" style="background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3);"><i class="fa-solid fa-spinner fa-spin"></i> Confirming</span>`;
+  }
+  if (s === 'processing' || s === 'converting') {
+    return `<span class="badge" style="background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.3);"><i class="fa-solid fa-gear fa-spin"></i> Converting</span>`;
+  }
+  if (s === 'failed' || s === 'rejected') {
+    return `<span class="badge" style="background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3);"><i class="fa-solid fa-xmark"></i> Failed</span>`;
+  }
+  return `<span class="badge" style="background: rgba(148, 163, 184, 0.15); color: #cbd5e1;"><i class="fa-regular fa-clock"></i> Awaiting</span>`;
+}
+
+/**
+ * 4. Manual Deposit Reconcile Tool (Requirement 4 & 10)
+ */
+async function triggerAdminCryptoReconcile() {
+  const inputEl = document.getElementById('admReconcileRefInput');
+  const noticeEl = document.getElementById('admReconcileResultNotice');
+  const btn = document.getElementById('btnAdminTriggerReconcile');
+
+  const val = inputEl?.value?.trim();
+  if (!val) {
+    showAdminToast('Please enter a Ziiropay reference, sub_id, or address to reconcile.', 'warning');
+    return;
+  }
+
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Reconciling with Ziiropay...`;
+  }
+  if (noticeEl) noticeEl.style.display = 'none';
+
+  try {
+    const { ok, data } = await adminFetch('/admin/crypto/reconcile', {
+      method: 'POST',
+      body: JSON.stringify({ reference: val, hash: val })
+    });
+
+    if (noticeEl) {
+      noticeEl.style.display = 'block';
+      if (ok && data?.success) {
+        noticeEl.innerHTML = `
+          <div style="background: rgba(0, 208, 156, 0.12); border: 1px solid rgba(0, 208, 156, 0.3); border-radius: var(--radius-sm); padding: 14px; color: #a7f3d0; font-size: 0.86rem;">
+            <strong style="color: #FFF;"><i class="fa-solid fa-circle-check" style="color: var(--accent-emerald);"></i> Reconciliation Complete:</strong>
+            <p style="margin: 4px 0 0 0; color: #FFF;">${escapeAdminHtml(data.message)}</p>
+            ${data.credited ? `<div style="margin-top: 6px; font-weight: 700; color: var(--accent-emerald);">₦${Number(data.netCreditedNaira || 0).toLocaleString()} credited to user Main Wallet (Fixed $1 fee applied: ₦${Number(data.feeNaira || 0).toLocaleString()}).</div>` : ''}
+          </div>
+        `;
+        showAdminToast(data.message, 'success');
+        loadAdminCryptoFeeReport();
+      } else {
+        noticeEl.innerHTML = `
+          <div style="background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: var(--radius-sm); padding: 14px; color: #fca5a5; font-size: 0.86rem;">
+            <strong style="color: #FFF;"><i class="fa-solid fa-circle-exclamation" style="color: #ef4444;"></i> Reconciliation Result:</strong>
+            <p style="margin: 4px 0 0 0;">${escapeAdminHtml(data?.message || 'Transaction could not be reconciled or was not found in confirmed status.')}</p>
+          </div>
+        `;
+        showAdminToast(data?.message || 'Reconciliation did not find confirmed transaction.', 'info');
+      }
+    }
+  } catch (err) {
+    console.error('triggerAdminCryptoReconcile error:', err);
+    if (noticeEl) {
+      noticeEl.style.display = 'block';
+      noticeEl.innerHTML = `
+        <div style="background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: var(--radius-sm); padding: 14px; color: #fca5a5; font-size: 0.86rem;">
+          <i class="fa-solid fa-triangle-exclamation"></i> Communication error: ${escapeAdminHtml(err.message)}
+        </div>
+      `;
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+}
+
+// -------------------------------------------------------------
+// ADMIN REFERRAL PROGRAM MANAGEMENT
+// -------------------------------------------------------------
+async function loadAdminReferrals(forceRefresh = false) {
+  const campaignsTbody = document.getElementById('admRefCampaignsTableBody');
+  const suspTbody = document.getElementById('admRefSuspiciousTableBody');
+
+  try {
+    const { ok, data } = await adminFetch('/admin/referrals');
+    if (!ok || !data.success) {
+      showAdminToast(data?.message || 'Failed to load referral program data', 'error');
+      return;
+    }
+
+    // 1. Render Summary Cards
+    const summary = data.summary || {};
+    const totalRefEl = document.getElementById('admRefTotalReferrers');
+    if (totalRefEl) totalRefEl.innerText = (summary.totalReferrers || 0).toLocaleString();
+
+    const totalReferredUsersEl = document.getElementById('admRefTotalReferredUsers');
+    if (totalReferredUsersEl) totalReferredUsersEl.innerText = (summary.totalReferredUsers || 0).toLocaleString();
+
+    const totalVolumeEl = document.getElementById('admRefTotalVolume');
+    if (totalVolumeEl) totalVolumeEl.innerText = `₦${(summary.totalQualifyingVolume || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+    const totalRewardsPaidEl = document.getElementById('admRefTotalRewardsPaid');
+    if (totalRewardsPaidEl) totalRewardsPaidEl.innerText = `₦${(summary.totalRewardsPaid || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+    // 2. Render Campaigns Table
+    if (campaignsTbody) {
+      const campaigns = data.campaigns || [];
+      if (campaigns.length === 0) {
+        campaignsTbody.innerHTML = `
+          <tr>
+            <td colspan="8" style="text-align: center; padding: 28px; color: var(--text-muted);">
+              No customer referral campaigns recorded yet.
+            </td>
+          </tr>
+        `;
+      } else {
+        campaignsTbody.innerHTML = campaigns.map(c => {
+          let statusBadge = '';
+          if (c.status === 'rewarded') {
+            statusBadge = `<span class="badge" style="background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3);"><i class="fa-solid fa-check"></i> Rewarded</span>`;
+          } else if (c.status === 'completed') {
+            statusBadge = `<span class="badge" style="background: rgba(245, 158, 11, 0.15); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.3);"><i class="fa-solid fa-circle-check"></i> Eligible</span>`;
+          } else {
+            statusBadge = `<span class="badge" style="background: rgba(59, 130, 246, 0.15); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.3);">In Progress</span>`;
+          }
+
+          const rewardCreditedBadge = c.rewardCredited
+            ? `<span style="color: #10b981; font-weight: 700;"><i class="fa-solid fa-check"></i> Yes (₦5,000)</span>`
+            : `<span style="color: var(--text-muted);">No</span>`;
+
+          const refProgress = `${c.totalReferred} / ${c.targetReferrals || 50}`;
+          const volProgress = `₦${(c.qualifyingVolume || 0).toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+          return `
+            <tr>
+              <td>
+                <div style="font-weight: 700; color: #FFF;">${escapeAdminHtml(c.referrerName)}</div>
+                <div style="font-size: 0.78rem; color: var(--text-muted);">${escapeAdminHtml(c.referrerEmail)} | ${escapeAdminHtml(c.referrerPhone)}</div>
+              </td>
+              <td style="font-family: var(--font-mono); font-weight: 700; color: var(--accent-blue-light);">${escapeAdminHtml(c.referralCode)}</td>
+              <td style="font-weight: 700;">
+                <div>${refProgress}</div>
+                <div style="font-size: 0.74rem; color: var(--text-muted);">${Math.min(100, Math.round((c.totalReferred / (c.targetReferrals || 50)) * 100))}% of target</div>
+              </td>
+              <td style="font-family: var(--font-mono); font-weight: 700; color: ${c.qualifyingVolume >= 50000 ? 'var(--accent-emerald)' : '#FFF'};">
+                <div>${volProgress}</div>
+                <div style="font-size: 0.74rem; color: var(--text-muted);">${Math.min(100, Math.round(((c.qualifyingVolume || 0) / (c.targetVolume || 50000)) * 100))}% of ₦50k</div>
+              </td>
+              <td>${statusBadge}</td>
+              <td>${rewardCreditedBadge}</td>
+              <td style="font-family: var(--font-mono); font-size: 0.78rem; color: var(--text-muted);">
+                ${c.rewardTxId ? escapeAdminHtml(c.rewardTxId) : '-'}
+              </td>
+              <td>
+                <button type="button" class="btn btn-outline btn-sm" onclick="adminReevaluateReferral('${c.referrerId}')" style="font-size: 0.75rem; padding: 4px 8px;">
+                  <i class="fa-solid fa-calculator"></i> Re-check
+                </button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+      }
+    }
+
+    // 3. Render Suspicious / Anti-Fraud Table
+    if (suspTbody) {
+      const suspicious = data.suspiciousActivities || [];
+      if (suspicious.length === 0) {
+        suspTbody.innerHTML = `
+          <tr>
+            <td colspan="5" style="text-align: center; padding: 24px; color: var(--text-muted);">
+              <i class="fa-solid fa-shield-check" style="color: var(--accent-emerald); font-size: 1.2rem; margin-right: 6px;"></i> No suspicious referral attempts or fraud events recorded.
+            </td>
+          </tr>
+        `;
+      } else {
+        suspTbody.innerHTML = suspicious.map(s => {
+          const dateStr = s.createdAt
+            ? new Date(s.createdAt).toLocaleString('en-GB')
+            : '-';
+          return `
+            <tr>
+              <td style="font-size: 0.8rem; color: var(--text-muted);">${dateStr}</td>
+              <td style="font-family: var(--font-mono); font-size: 0.82rem; color: #FFF;">${escapeAdminHtml(s.referrerId || '-')}</td>
+              <td style="font-family: var(--font-mono); font-size: 0.82rem; color: var(--text-muted);">${escapeAdminHtml(s.attemptedUserId || s.phone || s.email || '-')}</td>
+              <td>
+                <span class="badge" style="background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3);">
+                  <i class="fa-solid fa-ban"></i> ${escapeAdminHtml(s.reason || 'Blocked')}
+                </span>
+              </td>
+              <td style="font-family: var(--font-mono); font-size: 0.8rem; color: var(--text-muted);">${escapeAdminHtml(s.ip || '-')}</td>
+            </tr>
+          `;
+        }).join('');
+      }
+    }
+
+    if (forceRefresh) {
+      showAdminToast('Referral program data refreshed successfully', 'success');
+    }
+  } catch (err) {
+    console.error('loadAdminReferrals error:', err);
+    showAdminToast(`Error loading referrals: ${err.message}`, 'error');
+  }
+}
+
+/**
+ * Manually evaluate and credit a referrer's reward if criteria are satisfied
+ */
+async function adminReevaluateReferral(userId) {
+  if (!userId) return;
+  try {
+    showAdminToast('Re-evaluating user referral status...', 'info');
+    const { ok, data } = await adminFetch(`/admin/referrals/evaluate/${userId}`, {
+      method: 'POST'
+    });
+    if (ok && data.success) {
+      const res = data.result || {};
+      if (res.credited) {
+        showAdminToast(`Success! ₦5,000 reward credited (Tx: ${res.rewardTxId})`, 'success');
+      } else if (res.alreadyCredited) {
+        showAdminToast('Referrer has already received their ₦5,000 reward.', 'info');
+      } else {
+        showAdminToast('Evaluation complete: User has not yet met the 50 referrals & ₦50,000 volume threshold.', 'info');
+      }
+      loadAdminReferrals(false);
+    } else {
+      showAdminToast(data?.message || 'Failed to evaluate referral', 'error');
+    }
+  } catch (err) {
+    console.error('adminReevaluateReferral error:', err);
+    showAdminToast(`Evaluation error: ${err.message}`, 'error');
+  }
+}
+
+window.loadAdminReferrals = loadAdminReferrals;
+window.adminReevaluateReferral = adminReevaluateReferral;
+
 
 

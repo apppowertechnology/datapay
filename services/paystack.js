@@ -1,7 +1,35 @@
 const axios = require('axios');
 
-const PAYSTACK_SECRET_KEY = process.env.PAYSTACK_SECRET_KEY;
 const PAYSTACK_BASE_URL = 'https://api.paystack.co';
+const PAYSTACK_TIMEOUT_MS = 25000; // 25 seconds bounded timeout
+
+const getSecretKey = () => (process.env.PAYSTACK_SECRET_KEY || '').trim();
+
+/**
+ * Execute a Paystack API request with timeout and 1 automatic retry on transient network errors.
+ */
+async function executePaystackRequest(requestFn, context = 'Paystack API', maxRetries = 1) {
+  let attempt = 0;
+  while (true) {
+    try {
+      return await requestFn();
+    } catch (error) {
+      attempt++;
+      const isTransient = error.code === 'ECONNRESET' ||
+                          error.code === 'ETIMEDOUT' ||
+                          error.code === 'ECONNABORTED' ||
+                          error.code === 'ENOTFOUND' ||
+                          (error.response && error.response.status >= 500);
+
+      if (attempt <= maxRetries && isTransient) {
+        console.warn(`[${context}] Transient error (${error.code || error.response?.status}). Retrying attempt ${attempt}...`);
+        await new Promise(r => setTimeout(r, 1200));
+        continue;
+      }
+      throw error;
+    }
+  }
+}
 
 /**
  * Initialize a Paystack transaction for wallet funding.
@@ -12,6 +40,11 @@ const PAYSTACK_BASE_URL = 'https://api.paystack.co';
  * @returns {Promise<{reference:string, authorization_url:string}>}
  */
 async function initializeTransaction(amount, email, metadata = {}, callbackUrl = null) {
+  const secretKey = getSecretKey();
+  if (!secretKey) {
+    throw new Error('PAYSTACK_SECRET_KEY is not configured in backend environment');
+  }
+
   const reference = `STW-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
   const payload = {
     email,
@@ -32,12 +65,16 @@ async function initializeTransaction(amount, email, metadata = {}, callbackUrl =
     payload.callback_url = callbackUrl;
   }
 
-  const response = await axios.post(`${PAYSTACK_BASE_URL}/transaction/initialize`, payload, {
-    headers: {
-      Authorization: `Bearer ${PAYSTACK_SECRET_KEY}`,
-      'Content-Type': 'application/json'
-    }
-  });
+  const response = await executePaystackRequest(
+    () => axios.post(`${PAYSTACK_BASE_URL}/transaction/initialize`, payload, {
+      headers: {
+        Authorization: `Bearer ${secretKey}`,
+        'Content-Type': 'application/json'
+      },
+      timeout: PAYSTACK_TIMEOUT_MS
+    }),
+    'Paystack Initialize'
+  );
 
   const data = response.data;
   if (!data || !data.data) {
@@ -70,9 +107,23 @@ async function initializeTransaction(amount, email, metadata = {}, callbackUrl =
  * }>}
  */
 async function verifyTransaction(reference) {
-  const response = await axios.get(`${PAYSTACK_BASE_URL}/transaction/verify/${reference}`, {
-    headers: { Authorization: `Bearer ${PAYSTACK_SECRET_KEY}` }
-  });
+  const secretKey = getSecretKey();
+  if (!secretKey) {
+    throw new Error('PAYSTACK_SECRET_KEY is not configured in backend environment');
+  }
+
+  const cleanRef = encodeURIComponent(String(reference || '').trim());
+  if (!cleanRef) {
+    throw new Error('Transaction reference is required for verification');
+  }
+
+  const response = await executePaystackRequest(
+    () => axios.get(`${PAYSTACK_BASE_URL}/transaction/verify/${cleanRef}`, {
+      headers: { Authorization: `Bearer ${secretKey}` },
+      timeout: PAYSTACK_TIMEOUT_MS
+    }),
+    `Paystack Verify (${cleanRef})`
+  );
 
   const data = response.data;
   if (!data || !data.data) {

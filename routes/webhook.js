@@ -2,14 +2,15 @@ const express = require('express');
 const router = express.Router();
 const crypto = require('crypto');
 const { reconcileDepositTransaction, reconcileStrowalletTransfer } = require('../services/paymentReconciliation');
+const { reconcileCryptoDeposit } = require('../services/cryptoReconciliation');
 
 /**
  * Handle incoming Paystack Webhooks with cryptographic HMAC SHA512 signature validation.
  */
 async function handlePaystackWebhook(req, res) {
   try {
-    const signature = req.headers['x-paystack-signature'];
-    const secretKey = process.env.PAYSTACK_SECRET_KEY;
+    const signature = String(req.headers['x-paystack-signature'] || '').trim();
+    const secretKey = String(process.env.PAYSTACK_SECRET_KEY || '').trim();
 
     if (!secretKey) {
       console.error('[Paystack Webhook] PAYSTACK_SECRET_KEY is not configured in environment.');
@@ -22,18 +23,47 @@ async function handlePaystackWebhook(req, res) {
     }
 
     // Verify cryptographic signature against raw request body
-    const rawBodyBuffer = req.rawBody || Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body));
+    let rawBodyBuffer = req.rawBody;
+    if (!rawBodyBuffer) {
+      if (Buffer.isBuffer(req.body)) {
+        rawBodyBuffer = req.body;
+      } else if (typeof req.body === 'string') {
+        rawBodyBuffer = Buffer.from(req.body, 'utf8');
+      } else {
+        rawBodyBuffer = Buffer.from(JSON.stringify(req.body), 'utf8');
+      }
+    }
+
     const expectedSignature = crypto
       .createHmac('sha512', secretKey)
       .update(rawBodyBuffer)
       .digest('hex');
 
-    if (signature !== expectedSignature) {
+    let isMatch = false;
+    try {
+      const sigBuf = Buffer.from(signature, 'hex');
+      const expBuf = Buffer.from(expectedSignature, 'hex');
+      if (sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf)) {
+        isMatch = true;
+      }
+    } catch (_) { }
+
+    if (!isMatch && signature.toLowerCase() === expectedSignature.toLowerCase()) {
+      isMatch = true;
+    }
+
+    if (!isMatch) {
       console.warn('[Paystack Webhook] HMAC signature mismatch. Request rejected.');
       return res.status(401).send('Invalid signature');
     }
 
-    const eventPayload = req.body;
+    let eventPayload = req.body;
+    if (typeof eventPayload === 'string') {
+      try { eventPayload = JSON.parse(eventPayload); } catch (_) { }
+    } else if (Buffer.isBuffer(eventPayload)) {
+      try { eventPayload = JSON.parse(eventPayload.toString('utf8')); } catch (_) { }
+    }
+
     const event = eventPayload ? eventPayload.event : null;
     const data = eventPayload ? eventPayload.data : null;
 
@@ -120,14 +150,14 @@ async function handleStrowalletWebhook(req, res) {
     if (Buffer.isBuffer(payload)) {
       try {
         payload = JSON.parse(payload.toString('utf8'));
-      } catch (_) {}
+      } catch (_) { }
     }
 
     // 2. String handling
     if (typeof payload === 'string') {
       try {
         payload = JSON.parse(payload);
-      } catch (_) {}
+      } catch (_) { }
     }
 
     // 3. Fallback to rawBody buffer if body was unparsed
@@ -135,7 +165,7 @@ async function handleStrowalletWebhook(req, res) {
       try {
         const rawStr = Buffer.isBuffer(req.rawBody) ? req.rawBody.toString('utf8') : String(req.rawBody);
         payload = JSON.parse(rawStr);
-      } catch (_) {}
+      } catch (_) { }
     }
 
     // 4. Handle urlencoded single JSON key artifact: { '{"sessionId":...}': '' }
@@ -144,7 +174,7 @@ async function handleStrowalletWebhook(req, res) {
       if (keys.length === 1 && keys[0].trim().startsWith('{') && keys[0].trim().endsWith('}')) {
         try {
           payload = JSON.parse(keys[0]);
-        } catch (_) {}
+        } catch (_) { }
       }
     }
 
@@ -201,6 +231,15 @@ async function handleStrowalletWebhook(req, res) {
         message: result.message || 'Transfer processed successfully',
         sessionId: sessionId
       });
+    } else if (result.suspended) {
+      console.warn(`[Strowallet Webhook] Held transfer for suspended virtual account: ${sessionId}`);
+      return res.status(200).json({
+        status: 'acknowledged',
+        held: true,
+        suspended: true,
+        message: 'Virtual account is temporarily suspended. Transfer recorded for reconciliation without wallet credit.',
+        sessionId: sessionId
+      });
     } else if (result.alreadyCredited) {
       return res.status(200).json({
         status: 'success',
@@ -233,7 +272,139 @@ async function handleStrowalletWebhook(req, res) {
   }
 }
 
+/**
+ * Handle incoming Ziiropay Webhooks for Cryptocurrency Deposits
+ * Strictly enforces Requirement 1 (Webhook Authentication & Validation):
+ * - Validates mandatory deposit fields: address, currency, chain, amount, hash/reference.
+ * - Confirms event represents a genuine successful credit ('coin.received.success').
+ * - Verifies optional webhook secret/token if configured in environment.
+ * - Independently verifies the transaction via Ziiropay's authenticated API (/GetSubHistory)
+ *   to ensure spoofed or unconfirmed callbacks cannot credit any wallet.
+ */
+async function handleZiiropayWebhook(req, res) {
+  try {
+    // 1. Check optional Webhook Token/Secret if configured in backend environment
+    const webhookSecret = (process.env.ZIIROPAY_WEBHOOK_SECRET || process.env.ZIIROPAY_WEBHOOK_TOKEN || '').trim();
+    if (webhookSecret) {
+      const providedToken = (
+        req.headers['x-ziiropay-signature'] ||
+        req.headers['x-ziiropay-token'] ||
+        req.headers['x-webhook-token'] ||
+        req.query.token ||
+        ''
+      ).trim();
+
+      if (!providedToken || providedToken !== webhookSecret) {
+        console.warn('[Ziiropay Webhook] Unauthorized webhook attempt: Token/signature mismatch.');
+        return res.status(401).json({ status: 'unauthorized', message: 'Invalid or missing Ziiropay webhook authentication.' });
+      }
+    }
+
+    let payload = req.body;
+
+    if (Buffer.isBuffer(payload)) {
+      try { payload = JSON.parse(payload.toString('utf8')); } catch (_) { }
+    }
+    if (typeof payload === 'string') {
+      try { payload = JSON.parse(payload); } catch (_) { }
+    }
+    if ((!payload || (typeof payload === 'object' && Object.keys(payload).length === 0)) && req.rawBody) {
+      try {
+        const rawStr = Buffer.isBuffer(req.rawBody) ? req.rawBody.toString('utf8') : String(req.rawBody);
+        payload = JSON.parse(rawStr);
+      } catch (_) { }
+    }
+
+    const data = (payload && typeof payload === 'object' && payload.data && typeof payload.data === 'object')
+      ? payload.data
+      : (payload || {});
+
+    const event = String(data.event || payload.event || '').trim();
+    const action = String(data.action || payload.action || '').trim();
+    const type = String(data.type || payload.type || '').trim().toLowerCase();
+    const status = String(data.status || payload.status || '').trim().toLowerCase();
+
+    // 2. Reject events that are not genuine successful crypto deposits
+    const isReceivedSuccess = event === 'coin.received.success';
+    const isReceiveAction = action.startsWith('receive_') && (status === 'success' || status === 'completed');
+
+    if (!isReceivedSuccess && !isReceiveAction) {
+      console.log(`[Ziiropay Webhook] Ignored non-deposit event: ${event || action || 'unknown'}`);
+      return res.status(200).json({ status: 'ignored', message: 'Event is not a cryptocurrency deposit completion event.' });
+    }
+
+    if (type && type !== 'credit') {
+      console.log(`[Ziiropay Webhook] Ignored non-credit transaction type: ${type}`);
+      return res.status(200).json({ status: 'ignored', message: 'Transaction type is not a deposit credit.' });
+    }
+
+    // 3. Validate mandatory deposit fields
+    const address = String(data.address || payload.address || '').trim();
+    const amount = parseFloat(data.amount ?? payload.amount ?? 0);
+    const currency = String(data.currency || payload.currency || (action ? action.replace('receive_', '').toUpperCase() : 'USDT')).trim().toUpperCase();
+    const chain = String(data.chain || payload.chain || 'tron').trim().toLowerCase();
+    const hash = String(data.hash || payload.hash || '').trim();
+    const reference = String(data.reference || payload.reference || data.id || payload.id || '').trim();
+    const providerId = String(data.id || payload.id || '').trim();
+
+    if (!address) {
+      console.warn('[Ziiropay Webhook] Rejected: Missing receiving deposit address.');
+      return res.status(400).json({ status: 'rejected', message: 'Missing deposit address in payload.' });
+    }
+
+    if (isNaN(amount) || amount <= 0) {
+      console.warn(`[Ziiropay Webhook] Rejected: Invalid deposit amount (${amount}).`);
+      return res.status(400).json({ status: 'rejected', message: 'Invalid or non-positive deposit amount.' });
+    }
+
+    if (!hash && !reference && !providerId) {
+      console.warn('[Ziiropay Webhook] Rejected: Missing transaction identifiers (hash/reference/id).');
+      return res.status(400).json({ status: 'rejected', message: 'Missing transaction hash or provider reference.' });
+    }
+
+    console.log(`[Ziiropay Webhook] Authenticated deposit notification:`, {
+      event,
+      address,
+      amount,
+      currency,
+      chain,
+      hash,
+      reference,
+      providerId
+    });
+
+    // Respond HTTP 200 immediately to acknowledge receipt as required by provider
+    res.status(200).json({ status: 'success', message: 'Ziiropay webhook verified and accepted for reconciliation.' });
+
+    // 4. Process deposit asynchronously with authenticated API verification & database-level idempotency
+    try {
+      await reconcileCryptoDeposit({
+        address,
+        amount,
+        currency,
+        chain,
+        hash,
+        reference,
+        providerId,
+        rawWebhook: data,
+        triggeredBy: 'webhook'
+      });
+    } catch (reconcileErr) {
+      console.error('[Ziiropay Webhook Async Reconciliation Error]:', reconcileErr);
+    }
+  } catch (error) {
+    console.error('[Ziiropay Webhook Error]:', error);
+    if (!res.headersSent) {
+      res.status(500).json({ status: 'error', message: 'Internal server error processing Ziiropay webhook' });
+    }
+  }
+}
+
 // Verification / Probe endpoints for provider dashboard URL testing
+router.get('/ziiropay', (req, res) => {
+  res.status(200).json({ status: 'success', message: 'STRICTWALLET Ziiropay Webhook endpoint is active and listening.' });
+});
+
 router.get('/strowallet', (req, res) => {
   res.status(200).json({ status: 'success', message: 'STRICTWALLET Strowallet Webhook endpoint is active and listening.' });
 });
@@ -243,17 +414,37 @@ router.get('/', (req, res) => {
 });
 
 // Dedicated routes
+router.post('/ziiropay', handleZiiropayWebhook);
 router.post('/strowallet', handleStrowalletWebhook);
 router.post('/paystack', handlePaystackWebhook);
 
 // Universal root webhook route: intelligently dispatch based on payload signatures
 router.post('/', (req, res) => {
+  // Paystack explicitly supplies HMAC SHA-512 signature header
+  if (req.headers['x-paystack-signature']) {
+    return handlePaystackWebhook(req, res);
+  }
+
   let body = req.body;
   if (typeof body === 'string') {
-    try { body = JSON.parse(body); } catch (_) {}
+    try { body = JSON.parse(body); } catch (_) { }
   }
   const data = (body && typeof body === 'object' && body.data && typeof body.data === 'object') ? body.data : body;
 
+  // 1. Ziiropay Signature
+  const isZiiropay = data && (
+    data.event === 'coin.received.success' ||
+    data.event === 'coin.transfer.success' ||
+    (typeof data.action === 'string' && data.action.includes('receive_')) ||
+    (data.channel === 'onchain' && data.currency) ||
+    (data.currency && data.chain && data.address)
+  );
+
+  if (isZiiropay) {
+    return handleZiiropayWebhook(req, res);
+  }
+
+  // 2. Strowallet Signature
   const isStrowallet = data && (
     data.sessionId || data.session_id || data.sessionID ||
     data.accountNumber || data.account_number ||
@@ -265,7 +456,10 @@ router.post('/', (req, res) => {
   if (isStrowallet) {
     return handleStrowalletWebhook(req, res);
   }
+
+  // 3. Fallback to Paystack if no other provider matched, where handlePaystackWebhook will verify signature
   return handlePaystackWebhook(req, res);
 });
 
 module.exports = router;
+

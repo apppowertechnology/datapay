@@ -5,6 +5,10 @@ const db = require('../db');
 const { requireAdmin } = require('../middleware/auth');
 const paystackService = require('../services/paystack');
 const { reconcileDepositTransaction } = require('../services/paymentReconciliation');
+const ziiropay = require('../services/ziiropay');
+const { reconcileCryptoDeposit } = require('../services/cryptoReconciliation');
+const otpService = require('../services/otpService');
+const referralService = require('../services/referralService');
 
 // Apply admin protection to all routes in this router
 router.use(requireAdmin);
@@ -503,9 +507,18 @@ router.post('/users/:id/adjust-balance', async (req, res) => {
       return res.status(400).json({ success: false, message: 'Cannot debit more than the user’s available wallet balance' });
     }
 
-    const newBal = type === 'credit' ? currentBal + adjustAmt : currentBal - adjustAmt;
-    user.walletBalance = Math.round(newBal * 100) / 100;
-    await db.saveUser(user);
+    if (type === 'credit') {
+      const creditRes = await db.atomicCreditUserWallet(user.id, adjustAmt, {
+        isDeposit: true,
+        txReference: `ADMIN-ADJ-${Date.now()}`,
+        channel: 'admin'
+      });
+      user.walletBalance = creditRes.balanceAfter;
+    } else {
+      const newBal = currentBal - adjustAmt;
+      user.walletBalance = Math.round(newBal * 100) / 100;
+      await db.saveUser(user);
+    }
 
     const cleanReason = (reason || '').trim();
     if (!cleanReason) {
@@ -550,11 +563,11 @@ router.post('/users/:id/adjust-balance', async (req, res) => {
         amount: adjustAmt,
         userBalance: user.walletBalance,
         balanceType: 'main',
-        desc: type === 'credit' ? `Credited ₦${adjustAmt}` : `Debited ₦${adjustAmt}`,
+        desc: type === 'credit' ? 'Wallet Credit' : 'Wallet Debit',
         reference: tx.id,
-        transactionType: type === 'credit' ? 'deposit' : 'withdrawal'
+        transactionType: 'admin_adjustment'
       }).catch(err => console.error('[Admin Adj SMS Alert Error]:', err.message));
-    } catch (_) {}
+    } catch (_) { }
 
     return res.json({
       success: true,
@@ -956,12 +969,12 @@ router.post('/social-links', async (req, res) => {
     const saved = await db.saveSocialLink(linkData);
 
     await db.addAuditLog({
-        id: `LOG-${Date.now()}`,
-        adminId: req.user?.id || null,
-        adminEmail: req.user?.email || null,
-        action: id ? 'SOCIAL_LINK_UPDATED' : 'SOCIAL_LINK_CREATED',
-        description: `${id ? 'Updated' : 'Added'} social media channel ${saved.platform}: ${saved.name} (${saved.url})`
-      });
+      id: `LOG-${Date.now()}`,
+      adminId: req.user?.id || null,
+      adminEmail: req.user?.email || null,
+      action: id ? 'SOCIAL_LINK_UPDATED' : 'SOCIAL_LINK_CREATED',
+      description: `${id ? 'Updated' : 'Added'} social media channel ${saved.platform}: ${saved.name} (${saved.url})`
+    });
 
     return res.json({ success: true, message: 'Social media channel saved successfully!', link: saved });
   } catch (error) {
@@ -1085,7 +1098,7 @@ router.get('/events/analytics', async (req, res) => {
         const charge = parseFloat(w.charge || 20.00);
         const providerFee = parseFloat(w.providerFee || 10.00);
         const stampDuty = parseFloat(w.stampDuty !== undefined ? w.stampDuty : (amt >= 10000 ? 50.00 : 0.00));
-        
+
         let profit = (charge - providerFee) + stampDuty;
         if (w.profit !== undefined && w.profit !== null) {
           const storedProfit = parseFloat(w.profit);
@@ -1464,6 +1477,35 @@ router.get('/sms-revenue', async (req, res) => {
   }
 });
 
+// 15B. OTP FINANCIAL & PROFIT SUMMARY (Requirement 5)
+// Tracks: Total OTPs sent, Total customer charges (₦20), Total provider costs (₦9), Total profit (₦11),
+// Registration OTP charges, and Forgot Password OTP charges. Only counts successful deliveries.
+router.get([
+  '/otp-financials',
+  '/otp_financials',
+  '/otp/financials',
+  '/otp-profit',
+  '/otp_profit',
+  '/otp/profit',
+  '/otp-audit',
+  '/otp_audit',
+  '/otp/audit',
+  '/otp',
+  '/otp-summary',
+  '/otp/summary'
+], async (req, res) => {
+  try {
+    const report = await otpService.getOtpFinancialSummary(req.query);
+    return res.json({
+      success: true,
+      ...report
+    });
+  } catch (error) {
+    console.error('[Admin OTP Financials Error]:', error);
+    return res.status(500).json({ success: false, message: 'Failed to retrieve OTP financial data.' });
+  }
+});
+
 // 16. SMS SENDER ID MANAGEMENT
 router.get('/sms/sender-id', async (req, res) => {
   try {
@@ -1494,5 +1536,352 @@ router.post('/sms/sender-id', async (req, res) => {
   }
 });
 
+// ============================================================
+// 14. CRYPTOCURRENCY MANAGEMENT & FEE REPORTS (Requirements 5, 6, 8, 11)
+// Completely isolated from general financial ledger and summaries
+// ============================================================
+
+// A. Live API Connection & Provider Status (Requirement 11)
+router.get('/crypto/status', async (req, res) => {
+  try {
+    const status = await ziiropay.getConnectionStatus();
+    return res.json({ success: true, status });
+  } catch (error) {
+    console.error('[Admin Crypto Status Error]:', error);
+    return res.status(500).json({
+      success: false,
+      message: `Failed to retrieve Ziiropay status: ${error.message}`
+    });
+  }
+});
+
+// B. Get Cryptocurrency Rates & Settings (Requirements 5 & 6)
+router.get('/crypto/settings', async (req, res) => {
+  try {
+    const [settings, coinsRes, providerRateStatus] = await Promise.all([
+      db.getCryptoSettings(),
+      ziiropay.getAvailableCoins(),
+      ziiropay.getProviderRateStatus()
+    ]);
+
+    const coins = coinsRes.success ? coinsRes.data : [];
+
+    return res.json({
+      success: true,
+      settings: {
+        usdNgnRate: settings.usdNgnRate,
+        customerRates: settings.customerRates,
+        autoCreditWithAdminRate: settings.autoCreditWithAdminRate || false,
+        rateSource: 'Administrator Configured (Manual Rate)',
+        providerRateAvailable: false,
+        feeUsd: 1.00,
+        updatedAt: settings.updatedAt,
+        updatedBy: settings.updatedBy
+      },
+      availableCoins: coins,
+      providerRateStatus: providerRateStatus
+    });
+  } catch (error) {
+    console.error('[Admin Crypto Settings Error]:', error);
+    return res.status(500).json({ success: false, message: 'Failed to retrieve cryptocurrency settings.' });
+  }
+});
+
+// C. Update Customer Conversion Rates & USD/NGN Exchange Rate (Requirements 5.B & 6)
+router.post('/crypto/settings', async (req, res) => {
+  try {
+    const { usdNgnRate, customerRates, autoCreditWithAdminRate } = req.body;
+    const currentSettings = await db.getCryptoSettings();
+
+    const updates = {};
+    if (usdNgnRate !== undefined) {
+      const numRate = parseFloat(usdNgnRate);
+      if (isNaN(numRate) || numRate <= 0) {
+        return res.status(400).json({ success: false, message: 'Please provide a valid positive USD/NGN exchange rate.' });
+      }
+      updates.usdNgnRate = numRate;
+    }
+
+    if (customerRates !== undefined && typeof customerRates === 'object') {
+      const mergedRates = { ...(currentSettings.customerRates || {}) };
+      for (const [coin, rate] of Object.entries(customerRates)) {
+        const numCoinRate = parseFloat(rate);
+        if (!isNaN(numCoinRate) && numCoinRate > 0) {
+          mergedRates[coin.toUpperCase()] = numCoinRate;
+        }
+      }
+      updates.customerRates = mergedRates;
+    }
+
+    if (autoCreditWithAdminRate !== undefined) {
+      updates.autoCreditWithAdminRate = autoCreditWithAdminRate === true;
+    }
+
+    updates.rateSource = 'Administrator Configured (Manual Rate)';
+    updates.updatedBy = req.user.email || req.user.id;
+    const saved = await db.saveCryptoSettings(updates);
+
+    // Audit log
+    await db.addAuditLog({
+      id: `LOG-CRYPTO-SET-${Date.now()}`,
+      adminId: req.user.id,
+      adminEmail: req.user.email,
+      action: 'CRYPTO_SETTINGS_UPDATED',
+      description: `Updated crypto conversion settings: USD/NGN Rate = ₦${saved.usdNgnRate}, Customer Rates = ${JSON.stringify(saved.customerRates)}, AutoCredit = ${saved.autoCreditWithAdminRate}`
+    });
+
+    return res.json({
+      success: true,
+      message: 'Cryptocurrency conversion settings updated successfully.',
+      settings: saved
+    });
+  } catch (error) {
+    console.error('[Admin Save Crypto Settings Error]:', error);
+    return res.status(500).json({ success: false, message: 'Failed to update cryptocurrency settings.' });
+  }
+});
+
+// D. Dedicated Cryptocurrency Fee Report (Requirement 8)
+// Strictly independent from existing general financial summary & profit calculations
+router.get('/crypto/fee-report', async (req, res) => {
+  try {
+    const { startDate, endDate, token, search } = req.query;
+    const allConversions = await db.getAllCryptoConversions();
+
+    // Filter by status: only successful conversions are counted in fee report
+    let list = allConversions.filter(c => c && (c.status === 'Successful' || c.credited === true));
+
+    // Optional date filter
+    if (startDate) {
+      const startMs = new Date(startDate).getTime();
+      list = list.filter(c => new Date(c.createdAt || c.date || 0).getTime() >= startMs);
+    }
+    if (endDate) {
+      const endMs = new Date(endDate).getTime() + 86400000;
+      list = list.filter(c => new Date(c.createdAt || c.date || 0).getTime() <= endMs);
+    }
+
+    // Optional token filter
+    if (token && token !== 'all') {
+      list = list.filter(c => c.token && c.token.toUpperCase() === token.toUpperCase());
+    }
+
+    // Optional search query (user, ref, hash, address)
+    if (search) {
+      const q = search.toLowerCase().trim();
+      list = list.filter(c =>
+        (c.reference && c.reference.toLowerCase().includes(q)) ||
+        (c.hash && c.hash.toLowerCase().includes(q)) ||
+        (c.userFullName && c.userFullName.toLowerCase().includes(q)) ||
+        (c.userEmail && c.userEmail.toLowerCase().includes(q)) ||
+        (c.depositAddress && c.depositAddress.toLowerCase().includes(q))
+      );
+    }
+
+    // Totals
+    const totalSuccessfulConversions = list.length;
+    const totalFeesCollectedUsd = Math.round(totalSuccessfulConversions * 1.00 * 100) / 100; // Fixed $1 each
+    const totalNairaEquivalentFees = Math.round(list.reduce((sum, c) => sum + (parseFloat(c.feeNaira || (1.00 * (parseFloat(c.usdNgnRate) || 1500))) || 0), 0) * 100) / 100;
+    const totalGrossNairaConverted = Math.round(list.reduce((sum, c) => sum + (parseFloat(c.grossNaira) || 0), 0) * 100) / 100;
+    const totalNetNairaCredited = Math.round(list.reduce((sum, c) => sum + (parseFloat(c.netCreditedNaira) || 0), 0) * 100) / 100;
+
+    // Group fees by cryptocurrency
+    const feesByCoin = {};
+    list.forEach(c => {
+      const t = (c.token || 'USDT').toUpperCase();
+      if (!feesByCoin[t]) {
+        feesByCoin[t] = {
+          token: t,
+          count: 0,
+          totalCryptoAmount: 0,
+          totalFeesUsd: 0,
+          totalFeesNaira: 0,
+          totalGrossNaira: 0
+        };
+      }
+      feesByCoin[t].count += 1;
+      feesByCoin[t].totalCryptoAmount = Math.round((feesByCoin[t].totalCryptoAmount + (parseFloat(c.cryptoAmount) || 0)) * 1000000) / 1000000;
+      feesByCoin[t].totalFeesUsd = Math.round((feesByCoin[t].totalFeesUsd + 1.00) * 100) / 100;
+      feesByCoin[t].totalFeesNaira = Math.round((feesByCoin[t].totalFeesNaira + (parseFloat(c.feeNaira) || (parseFloat(c.usdNgnRate) || 1500))) * 100) / 100;
+      feesByCoin[t].totalGrossNaira = Math.round((feesByCoin[t].totalGrossNaira + (parseFloat(c.grossNaira) || 0)) * 100) / 100;
+    });
+
+    // Group fees by date (YYYY-MM-DD)
+    const feesByDateMap = {};
+    list.forEach(c => {
+      const dateKey = (c.createdAt || c.date || new Date().toISOString()).split('T')[0];
+      if (!feesByDateMap[dateKey]) {
+        feesByDateMap[dateKey] = {
+          date: dateKey,
+          count: 0,
+          totalFeesUsd: 0,
+          totalFeesNaira: 0,
+          totalGrossNaira: 0
+        };
+      }
+      feesByDateMap[dateKey].count += 1;
+      feesByDateMap[dateKey].totalFeesUsd = Math.round((feesByDateMap[dateKey].totalFeesUsd + 1.00) * 100) / 100;
+      feesByDateMap[dateKey].totalFeesNaira = Math.round((feesByDateMap[dateKey].totalFeesNaira + (parseFloat(c.feeNaira) || (parseFloat(c.usdNgnRate) || 1500))) * 100) / 100;
+      feesByDateMap[dateKey].totalGrossNaira = Math.round((feesByDateMap[dateKey].totalGrossNaira + (parseFloat(c.grossNaira) || 0)) * 100) / 100;
+    });
+
+    const feesByDate = Object.values(feesByDateMap).sort((a, b) => b.date.localeCompare(a.date));
+
+    return res.json({
+      success: true,
+      report: {
+        totalSuccessfulConversions,
+        totalFeesCollectedUsd,
+        totalNairaEquivalentFees,
+        totalGrossNairaConverted,
+        totalNetNairaCredited,
+        feesByCoin: Object.values(feesByCoin),
+        feesByDate,
+        records: list
+      }
+    });
+  } catch (error) {
+    console.error('[Admin Crypto Fee Report Error]:', error);
+    return res.status(500).json({ success: false, message: 'Failed to generate cryptocurrency fee report.' });
+  }
+});
+
+// E. Admin Manual Reconciliation for a Crypto Transaction or Address
+router.post('/crypto/reconcile', async (req, res) => {
+  try {
+    const { reference, address, amount, token, chain, hash } = req.body;
+
+    if (!reference && !address && !hash) {
+      return res.status(400).json({ success: false, message: 'Reference, transaction hash, or deposit address is required.' });
+    }
+
+    const result = await reconcileCryptoDeposit({
+      address,
+      amount,
+      currency: token || 'USDT',
+      chain: chain || 'tron',
+      hash: hash || '',
+      reference: reference || hash || address,
+      triggeredBy: `admin_manual_${req.user.id}`
+    });
+
+    return res.json(result);
+  } catch (error) {
+    console.error('[Admin Crypto Reconcile Error]:', error);
+    return res.status(500).json({ success: false, message: `Reconciliation error: ${error.message}` });
+  }
+});
+
+// ==========================================
+// REFERRAL PROGRAM AUDIT & MANAGEMENT (Admin)
+// ==========================================
+
+// Aggregate platform referral overview, metrics, referring users, referred accounts & fraud flags
+router.get('/referrals/overview', async (req, res) => {
+  try {
+    const data = await referralService.getAdminReferralOverview();
+    return res.json({
+      success: true,
+      ...data
+    });
+  } catch (err) {
+    console.error('[Admin Referral Overview Error]:', err);
+    return res.status(500).json({ success: false, message: 'Failed to generate referral program overview.' });
+  }
+});
+
+// Admin manual re-evaluation or payout verification for a referrer
+router.post('/referrals/evaluate/:userId', async (req, res) => {
+  try {
+    const { userId } = req.params;
+    const result = await referralService.evaluateAndCreditReferralReward(userId);
+    return res.json({
+      success: true,
+      ...result
+    });
+  } catch (err) {
+    console.error('[Admin Referral Evaluate Error]:', err);
+    return res.status(500).json({ success: false, message: `Failed to evaluate referrer: ${err.message}` });
+  }
+});
+
+// F. Admin Referral System Overview & Audit
+router.get(['/referrals', '/referral-program', '/referrals-overview'], async (req, res) => {
+  try {
+    const overview = await referralService.getAdminReferralsOverview();
+    return res.json({
+      success: true,
+      ...overview
+    });
+  } catch (error) {
+    console.error('[Admin Referrals Overview Error]:', error);
+    return res.status(500).json({ success: false, message: 'Failed to retrieve referral program data.' });
+  }
+});
+
+// G. Admin Manual Trigger to Re-evaluate a User's Referral Campaign
+router.post('/referrals/evaluate/:userId', async (req, res) => {
+  try {
+    const { userId } = req.params;
+    if (!userId) {
+      return res.status(400).json({ success: false, message: 'User ID is required.' });
+    }
+
+    const result = await referralService.checkAndCreditReferralReward(userId);
+    return res.json({
+      success: true,
+      result
+    });
+  } catch (error) {
+    console.error('[Admin Referral Evaluate Error]:', error);
+    return res.status(500).json({ success: false, message: `Failed to evaluate referral reward: ${error.message}` });
+  }
+});
+
+// H. Strowallet Virtual Accounts Suspension Status & Control
+router.get('/virtual-accounts/status', async (req, res) => {
+  try {
+    const { getSuspensionInfo } = require('../services/virtualAccountSuspension');
+    const info = getSuspensionInfo();
+    const allUsers = await db.getAllUsers().catch(() => []);
+    const totalUsersWithVA = allUsers.filter(u => u && u.virtualAccountNumber).length;
+
+    const allTxs = await db.getAllTransactions().catch(() => []);
+    const heldTransfers = allTxs.filter(t => t && t.status === 'Suspended' && t.channel === 'virtual_account');
+
+    return res.json({
+      success: true,
+      ...info,
+      totalUsersWithVirtualAccounts: totalUsersWithVA,
+      heldTransfersCount: heldTransfers.length
+    });
+  } catch (error) {
+    console.error('[Admin VA Status Error]:', error);
+    return res.status(500).json({ success: false, message: 'Failed to retrieve virtual account suspension status' });
+  }
+});
+
+router.post('/virtual-accounts/toggle-suspension', async (req, res) => {
+  try {
+    const { setSuspensionState } = require('../services/virtualAccountSuspension');
+    const { suspended, reason } = req.body;
+    const adminId = req.user?.id || 'admin';
+    const updated = await setSuspensionState(db, {
+      suspended: Boolean(suspended),
+      reason: reason || undefined,
+      adminId
+    });
+    return res.json({
+      success: true,
+      message: `Virtual account suspension updated to: ${updated.suspended}`,
+      status: updated
+    });
+  } catch (error) {
+    console.error('[Admin VA Toggle Error]:', error);
+    return res.status(500).json({ success: false, message: 'Failed to update virtual account suspension status' });
+  }
+});
+
 module.exports = router;
+
 

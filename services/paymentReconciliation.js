@@ -1,32 +1,40 @@
 const db = require('../db');
 const paystackService = require('./paystack');
 
-// Mutex locks keyed by transaction reference to prevent race conditions
-const activeLocks = new Map();
+// Promise-chaining FIFO mutex lock keyed by transaction reference to prevent race conditions
+const lockChains = new Map();
+
+// Short-term in-memory cache for Paystack verify calls (4 seconds TTL) to avoid 429 rate limiting during client polling
+const paystackVerifyCache = new Map();
+const VERIFY_CACHE_TTL_MS = 4000;
 
 /**
- * Execute an async function within a per-reference mutex lock.
+ * Execute an async function within a per-reference FIFO mutex lock with timeout protection.
  * Serializes concurrent requests (e.g. Webhook + User verify + Admin reconcile) for the same reference.
  */
 async function withLock(reference, fn) {
   const refKey = (reference || '').trim();
   if (!refKey) return fn();
 
-  while (activeLocks.has(refKey)) {
-    try {
-      await activeLocks.get(refKey);
-    } catch (_) {}
-  }
+  const prevPromise = lockChains.get(refKey) || Promise.resolve();
 
-  let resolveLock;
-  const lockPromise = new Promise(resolve => { resolveLock = resolve; });
-  activeLocks.set(refKey, lockPromise);
+  let releaseLock;
+  const currentPromise = new Promise(resolve => { releaseLock = resolve; });
+  lockChains.set(refKey, currentPromise);
 
   try {
+    // Wait for earlier lock on this reference, with a safety timeout of 30s to prevent deadlocks
+    await Promise.race([
+      prevPromise,
+      new Promise(r => setTimeout(r, 30000))
+    ]);
+
     return await fn();
   } finally {
-    activeLocks.delete(refKey);
-    resolveLock();
+    releaseLock();
+    if (lockChains.get(refKey) === currentPromise) {
+      lockChains.delete(refKey);
+    }
   }
 }
 
@@ -68,20 +76,29 @@ async function reconcileDepositTransaction({ reference, paystackData = null, tri
       };
     }
 
-    // 3. Fetch from Paystack if verification payload wasn't pre-supplied
+    // 3. Fetch from Paystack if verification payload wasn't pre-supplied (with short-term 4s cache to prevent 429 rate-limiting during client polling)
     let verification = paystackData;
     if (!verification) {
-      try {
-        verification = await paystackService.verifyTransaction(reference);
-      } catch (err) {
-        console.warn(`[PaymentReconciliation] Paystack verification error for ${reference}: ${err.message}`);
-        // If network or provider error, keep current status without marking failed
-        return {
-          success: false,
-          status: tx ? tx.status : 'Pending',
-          transaction: tx,
-          error: 'Payment gateway temporarily unreachable. Payment remains in current state.'
-        };
+      const now = Date.now();
+      const cached = paystackVerifyCache.get(reference);
+      if (cached && (now - cached.timestamp) < VERIFY_CACHE_TTL_MS) {
+        verification = cached.data;
+      } else {
+        try {
+          verification = await paystackService.verifyTransaction(reference);
+          if (verification) {
+            paystackVerifyCache.set(reference, { timestamp: now, data: verification });
+          }
+        } catch (err) {
+          console.warn(`[PaymentReconciliation] Paystack verification error for ${reference}: ${err.message}`);
+          // If network or provider error, keep current status without marking failed
+          return {
+            success: false,
+            status: tx ? tx.status : 'Pending',
+            transaction: tx,
+            error: 'Payment gateway temporarily unreachable. Payment remains in current state.'
+          };
+        }
       }
     }
 
@@ -140,12 +157,27 @@ async function reconcileDepositTransaction({ reference, paystackData = null, tri
         };
       }
 
-      // Authoritative Balance Increment
-      const currentBalance = parseFloat(user.walletBalance || 0);
-      const currentTotalDeposited = parseFloat(user.totalDeposited || 0);
-      user.walletBalance = Math.round((currentBalance + depositAmount) * 100) / 100;
-      user.totalDeposited = Math.round((currentTotalDeposited + depositAmount) * 100) / 100;
-      await db.saveUser(user);
+      // Authoritative Atomic Balance Increment
+      let balanceBefore = parseFloat(user.walletBalance || 0);
+      let balanceAfter = balanceBefore + depositAmount;
+
+      if (typeof db.atomicCreditUserWallet === 'function') {
+        const creditRes = await db.atomicCreditUserWallet(user.id, depositAmount, {
+          isDeposit: true,
+          txReference: reference,
+          channel: verification.channel || 'paystack'
+        });
+        user = creditRes.user;
+        balanceBefore = creditRes.balanceBefore;
+        balanceAfter = creditRes.balanceAfter;
+      } else {
+        const currentBalance = parseFloat(user.walletBalance || 0);
+        const currentTotalDeposited = parseFloat(user.totalDeposited || 0);
+        user.walletBalance = Math.round((currentBalance + depositAmount) * 100) / 100;
+        user.totalDeposited = Math.round((currentTotalDeposited + depositAmount) * 100) / 100;
+        await db.saveUser(user);
+        balanceAfter = user.walletBalance;
+      }
 
       const timestamp = verification.paidAt || new Date().toISOString();
 
@@ -233,13 +265,28 @@ async function reconcileDepositTransaction({ reference, paystackData = null, tri
           amount: depositAmount,
           userBalance: user.walletBalance,
           balanceType: 'main',
-          desc: `Credited ₦${depositAmount}`,
+          desc: 'Wallet Funding',
           reference: reference,
-          transactionType: 'deposit'
+          transactionType: 'deposit',
+          details: { channel: verification.channel || 'paystack' }
         }).catch(err => console.error('[Paystack SMS Alert Error]:', err.message));
       } catch (smsErr) {
         console.warn('[PaymentReconciliation] SMS alert error:', smsErr.message);
       }
+
+      // Check if user was referred by someone; evaluate referral reward asynchronously
+      if (user.referredBy) {
+        try {
+          const referralService = require('./referralService');
+          referralService.checkAndCreditReferralReward(user.referredBy).catch(err => {
+            console.warn('[Referral Check Warning]:', err.message);
+          });
+        } catch (refErr) {
+          console.warn('[Referral Hook Warning]:', refErr.message);
+        }
+      }
+
+      paystackVerifyCache.delete(reference);
 
       return {
         success: true,
@@ -343,13 +390,16 @@ async function runAutomaticReconciliation() {
     const now = Date.now();
     const candidateTxs = allTxs.filter(tx => {
       if (!tx || tx.type !== 'deposit') return false;
-      if (tx.status !== 'Pending' && tx.status !== 'Processing') return false;
       if (tx.credited === true) return false;
 
       const createdTime = new Date(tx.createdAt || 0).getTime();
       const ageSeconds = (now - createdTime) / 1000;
       // Must be at least 45 seconds old to prevent racing user actions, and under 24 hours
-      return ageSeconds >= 45 && ageSeconds <= 86400;
+      if (ageSeconds < 45 || ageSeconds > 86400) return false;
+
+      const isPending = tx.status === 'Pending' || tx.status === 'Processing';
+      const isRecentCancelled = tx.status === 'Cancelled' && ageSeconds <= 10800; // Auto-recover recent cancellations (up to 3h) if bank transfer completed
+      return isPending || isRecentCancelled;
     });
 
     if (candidateTxs.length === 0) return;
@@ -391,7 +441,7 @@ async function runAutomaticReconciliation() {
 
 let workerIntervalId = null;
 
-function startPaymentReconciliationWorker(intervalMs = 180000) { // Every 3 minutes
+function startPaymentReconciliationWorker(intervalMs = 90000) { // Every 90 seconds
   if (workerIntervalId) return;
   console.log(`[Payment Reconciliation Worker] Started (interval: ${intervalMs / 1000}s).`);
   workerIntervalId = setInterval(runAutomaticReconciliation, intervalMs);
@@ -550,6 +600,89 @@ async function reconcileStrowalletTransfer(payload, options = {}) {
         success: false,
         status: 'Failed',
         message: 'Invalid transfer amount'
+      };
+    }
+
+    // 4B. Global Suspension Check: Prevent automatic wallet credit for suspended Strowallet virtual accounts
+    // Requirement 1 & 5: Preserve provider transaction details for reconciliation without crediting the wallet
+    const { isVirtualAccountSuspended } = require('./virtualAccountSuspension');
+    if (isVirtualAccountSuspended()) {
+      console.warn(`[PaymentReconciliation] Strowallet virtual accounts are globally SUSPENDED. Holding incoming transfer for session ${sessionId} (account: ${accountNumber.slice(-4)}) without wallet credit.`);
+
+      const availableAmount = (rawSettledAmount && !isNaN(parseFloat(rawSettledAmount)) && parseFloat(rawSettledAmount) > 0)
+        ? parseFloat(rawSettledAmount)
+        : incomingGross;
+
+      const suspendedTx = {
+        id: sessionId,
+        userId: user.id,
+        userFullName: user.fullName || `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'STRICTWALLET User',
+        userEmail: user.email,
+        type: 'deposit',
+        channel: 'virtual_account',
+        bank: 'Sterling Bank',
+        virtualAccountNumber: accountNumber,
+        amount: Math.max(0, Math.round((incomingGross - 25.00) * 100) / 100),
+        grossAmount: incomingGross,
+        availableAmount: availableAmount,
+        chargedAmount: incomingGross,
+        fee: 25.00,
+        providerFee: parseFloat(rawFeeAmount || 0),
+        vatAmount: parseFloat(rawVatAmount || 0),
+        currency: currency,
+        providerReference: sessionId,
+        sessionId: sessionId,
+        initiationTranRef: initiationTranRef,
+        settlementId: settlementId,
+        sourceAccountNumber: data.sourceAccountNumber || payload.sourceAccountNumber || null,
+        sourceAccountName: data.sourceAccountName || payload.sourceAccountName || null,
+        sourceBankName: data.sourceBankName || payload.sourceBankName || null,
+        channelId: data.channelId || payload.channelId || null,
+        status: 'Suspended',
+        credited: false,
+        suspended: true,
+        description: `Sterling Bank Virtual Account Transfer (HELD: Virtual Accounts Temporarily Suspended - Wallet Not Credited)`,
+        raw: payload,
+        createdAt: data.tranDateTime || payload.tranDateTime || new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+
+      if (!tx) {
+        await db.createTransaction(suspendedTx);
+      } else {
+        await db.updateTransaction(tx.id, {
+          status: 'Suspended',
+          credited: false,
+          suspended: true,
+          description: suspendedTx.description,
+          updatedAt: new Date().toISOString()
+        });
+      }
+
+      await db.saveDeposit({
+        id: `DEP-VA-${sessionId}`,
+        reference: sessionId,
+        providerReference: sessionId,
+        userId: user.id,
+        userEmail: user.email,
+        amount: suspendedTx.amount,
+        grossAmount: incomingGross,
+        fee: 25.00,
+        channel: 'virtual_account',
+        bank: 'Sterling Bank',
+        status: 'Suspended',
+        credited: false,
+        suspended: true,
+        createdAt: suspendedTx.createdAt,
+        updatedAt: new Date().toISOString()
+      });
+
+      return {
+        success: false,
+        suspended: true,
+        status: 'Suspended',
+        transaction: suspendedTx,
+        message: 'Virtual bank accounts are temporarily suspended. Transfer recorded for administrative reconciliation; customer wallet was not credited.'
       };
     }
 
@@ -757,7 +890,11 @@ async function reconcileStrowalletTransfer(payload, options = {}) {
     let balanceAfter = balanceBefore + netCredit;
 
     if (typeof db.atomicCreditUserWallet === 'function') {
-      const creditRes = await db.atomicCreditUserWallet(user.id, netCredit);
+      const creditRes = await db.atomicCreditUserWallet(user.id, netCredit, {
+        isDeposit: true,
+        txReference: sessionId,
+        channel: 'virtual_account'
+      });
       creditedUser = creditRes.user;
       balanceBefore = creditRes.balanceBefore;
       balanceAfter = creditRes.balanceAfter;
@@ -841,12 +978,25 @@ async function reconcileStrowalletTransfer(payload, options = {}) {
         amount: netCredit,
         userBalance: balanceAfter,
         balanceType: 'main',
-        desc: `Credited ₦${netCredit}`,
+        desc: 'Bank Transfer',
         reference: sessionId,
-        transactionType: 'deposit'
+        transactionType: 'deposit',
+        details: { channel: 'virtual_account', bank: 'Sterling Bank' }
       }).catch(err => console.error('[Sterling VA SMS Alert Error]:', err.message));
     } catch (smsErr) {
       console.warn('[PaymentReconciliation] SMS alert error:', smsErr.message);
+    }
+
+    // Check if user was referred by someone; evaluate referral reward asynchronously
+    if (creditedUser.referredBy) {
+      try {
+        const referralService = require('./referralService');
+        referralService.checkAndCreditReferralReward(creditedUser.referredBy).catch(err => {
+          console.warn('[Sterling VA Referral Check Warning]:', err.message);
+        });
+      } catch (refErr) {
+        console.warn('[Sterling VA Referral Hook Warning]:', refErr.message);
+      }
     }
 
     return {

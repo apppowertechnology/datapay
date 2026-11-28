@@ -94,7 +94,7 @@ async function getBankLists() {
     } else if (Array.isArray(data?.bank_list)) {
       rawBanks = data.bank_list;
     }
-    
+
     // Normalize format to { name, code }
     const banks = rawBanks.map(b => ({
       name: b.name || b.bank_name || b.bankName || 'Unknown Bank',
@@ -144,7 +144,7 @@ async function getCustomerName(bankCode, accountNumber) {
   try {
     const publicKey = process.env.STROWALLET_PUBLIC_KEY || 'pub_zVz8CB4eWxvHoDXPYIzYmnbLwVYaL5RpcM78R3jl';
     const endpoint = `https://strowallet.com/api/banks/get-customer-name/`;
-    
+
     const response = await axios.get(endpoint, {
       params: {
         public_key: publicKey,
@@ -476,34 +476,17 @@ async function sendAlertSms({ phone, alertType, amount, userBalance, desc }) {
     throw new Error('phone, alertType, amount, and userBalance are required for SMS alert');
   }
 
-  // 1. Format and enforce "desc" parameter strictly:
-  // - Credit: "Credited ₦{amount}"
-  // - Debit: "Debited ₦{amount}"
-  // Maximum length: 20 characters. Never truncate amount or send a description exceeding limit.
-  const isCredit = String(alertType).toLowerCase().trim() === 'credit';
-  const prefix = isCredit ? 'Credited ₦' : 'Debited ₦';
-  const clean = typeof amount === 'string' ? amount.replace(/[^0-9.-]/g, '') : amount;
-  const num = typeof clean === 'number' ? clean : parseFloat(clean);
-
-  let cleanDesc;
-  if (desc && typeof desc === 'string' && (desc.startsWith('Credited ₦') || desc.startsWith('Debited ₦')) && desc.trim().length <= 20) {
-    cleanDesc = desc.trim();
-  } else {
-    const amtStr = isNaN(num) ? '0' : (Number.isInteger(num) ? num.toString() : parseFloat(num.toFixed(2)).toString());
-    cleanDesc = `${prefix}${amtStr}`;
-
-    // If exceeding 20 characters, use shorter numeric format without changing value
-    if (cleanDesc.length > 20 && !isNaN(num)) {
-      const exp = num.toExponential().replace('+', '');
-      if (Number(exp) === num && `${prefix}${exp}`.length <= 20) {
-        cleanDesc = `${prefix}${exp}`;
-      }
-    }
+  // 1. Enforce "desc" parameter: strictly <= 19 characters (identifying actual activity, max 19 chars)
+  let cleanDesc = '';
+  if (desc && typeof desc === 'string') {
+    cleanDesc = desc.trim().replace(/\s+/g, ' ');
   }
-
-  // Safety safeguard: never truncate the amount or send a description exceeding 20 characters
-  if (cleanDesc.length > 20) {
-    throw new Error(`The desc may not be greater than 20 characters (got ${cleanDesc.length}): "${cleanDesc}"`);
+  if (!cleanDesc) {
+    cleanDesc = String(alertType).toLowerCase().trim() === 'credit' ? 'Wallet Credit' : 'Wallet Debit';
+  }
+  // Programmatically guarantee maximum 19 characters
+  if (cleanDesc.length > 19) {
+    cleanDesc = cleanDesc.substring(0, 19).trim();
   }
 
   const endpoint = 'https://strowallet.com/api/Alert-sms/';
@@ -554,15 +537,97 @@ async function sendAlertSms({ phone, alertType, amount, userBalance, desc }) {
   } catch (error) {
     const isTimeout = error.code === 'ECONNABORTED' || (error.message && error.message.toLowerCase().includes('timeout'));
     console.error('[Strowallet SMS Error]:', isTimeout ? `Request timed out (${error.message})` : (error.response ? error.response.data : error.message));
-    
+
     return {
       success: false,
       timeout: isTimeout,
       status: isTimeout ? 'Timeout' : 'Failed',
       outcome: isTimeout ? 'uncertain' : 'failed',
-      message: isTimeout 
-        ? 'SMS provider request timed out. Outcome is unconfirmed.' 
+      message: isTimeout
+        ? 'SMS provider request timed out. Outcome is unconfirmed.'
         : (error.response?.data?.message || error.message || 'SMS request failed at provider'),
+      raw: error.response?.data || null
+    };
+  }
+}
+
+/**
+ * 6B. SEND ONE-TIME PASSWORD VIA SMS (Strowallet Otp-sms API)
+ * Endpoint: https://strowallet.com/api/Otp-sms/
+ * Parameters: public_key, phone, otp (strictly 5 numeric characters)
+ * Provider cost: ₦9 per successful OTP
+ *
+ * @param {object} params
+ * @param {string} params.phone - Recipient phone number
+ * @param {string} params.otp - Cryptographically generated 5-digit OTP
+ * @returns {Promise<{ success: boolean, status: string, message: string, raw?: object }>}
+ */
+async function sendOtpSms({ phone, otp }) {
+  const publicKey = process.env.STROWALLET_PUBLIC_KEY;
+  const secretKey = process.env.STROWALLET_SECRET_KEY;
+
+  if (!publicKey) {
+    throw new Error('STROWALLET_PUBLIC_KEY is not configured in backend environment variables.');
+  }
+  if (!phone || !otp) {
+    throw new Error('Phone number and OTP code are required for Strowallet OTP SMS.');
+  }
+
+  const cleanPhone = phone.toString().trim();
+  const cleanOtp = String(otp).trim();
+
+  // Validate strictly 5 numeric digits (Requirement 1)
+  if (!/^\d{5}$/.test(cleanOtp)) {
+    throw new Error(`OTP must contain exactly 5 numeric characters. Received: "${cleanOtp}"`);
+  }
+
+  const endpoint = 'https://strowallet.com/api/Otp-sms/';
+
+  const payload = {
+    public_key: publicKey,
+    phone: cleanPhone,
+    otp: cleanOtp
+  };
+
+  try {
+    const response = await axios.post(endpoint, payload, {
+      params: payload, // Pass in both query params and body for full compatibility with Strowallet OpenAPI spec
+      headers: {
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+        ...(secretKey ? { 'Authorization': `Bearer ${secretKey}` } : {})
+      },
+      timeout: 25000
+    });
+
+    const data = response.data;
+    console.info('[Strowallet OTP Response]:', data);
+
+    const isSuccess = data && (
+      data.success === true ||
+      data.status === 200 ||
+      data.status === 'success' ||
+      data.status === 'Successful' ||
+      (typeof data.message === 'string' && data.message.toLowerCase().includes('success'))
+    );
+
+    return {
+      success: isSuccess,
+      status: isSuccess ? 'Successful' : (data?.status || 'Failed'),
+      message: data?.message || (isSuccess ? 'OTP SMS sent successfully' : 'OTP rejected by provider'),
+      raw: data
+    };
+  } catch (error) {
+    const isTimeout = error.code === 'ECONNABORTED' || (error.message && error.message.toLowerCase().includes('timeout'));
+    console.error('[Strowallet OTP Error]:', isTimeout ? `Request timed out (${error.message})` : (error.response ? error.response.data : error.message));
+
+    return {
+      success: false,
+      timeout: isTimeout,
+      status: isTimeout ? 'Timeout' : 'Failed',
+      message: isTimeout
+        ? 'OTP SMS provider request timed out. Please retry in a few moments.'
+        : (error.response?.data?.message || error.message || 'OTP delivery request failed at provider'),
       raw: error.response?.data || null
     };
   }
@@ -592,6 +657,7 @@ module.exports = {
   createSterlingVirtualAccount,
   verifySessionId,
   sendAlertSms,
+  sendOtpSms,
   submitSenderId
 };
 

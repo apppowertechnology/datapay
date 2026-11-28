@@ -42,42 +42,183 @@ function formatSmsAmount(amount) {
 }
 
 /**
- * Format outgoing description for Strowallet SMS (Max 20 chars)
- * Formats:
- * - Credit: "Credited ₦{amount}"
- * - Debit: "Debited ₦{amount}"
+ * Programmatically format and validate an SMS transaction description.
+ * CRITICAL REQUIREMENT: Must not exceed 19 characters (including spaces & punctuation).
+ * Replaces generic descriptions ("Credit" / "Debit") with descriptions identifying the actual activity.
  *
- * Examples:
- * - "Credited ₦5000"
- * - "Debited ₦1500"
- * - "Credited ₦10000"
- * - "Debited ₦250"
+ * Examples of outputs:
+ * - Airtime: "Airtime MTN" (11), "Airtime Airtel" (14), "Airtime GLO" (11), "Airtime 9mobile" (15)
+ * - Data: "MTN Data 2GB" (12), "Airtel Data 1.5GB" (17), "9mobile Data 1GB" (16)
+ * - Ticket purchase: "Ticket Summer Party" (19), "Ticket AfroTech" (15)
+ * - Ticket sale: "Sale: Summer Party" (18), "Ticket Sale" (11)
+ * - Wallet funding: "Wallet Funding" (14)
+ * - Bank transfer: "Bank Transfer" (13)
+ * - Withdrawal: "Wallet Withdrawal" (17)
+ * - Creator withdrawal: "Creator Withdrawal" (18)
+ * - Crypto deposit: "USDT Deposit" (12), "Crypto Deposit" (14)
+ *
+ * @param {object} params
+ * @param {string} [params.transactionType] - airtime, data, withdrawal, creator_withdrawal, ticket_purchase, creator_credit, deposit, admin_adjustment
+ * @param {'credit'|'debit'} [params.alertType] - 'credit' or 'debit'
+ * @param {string} [params.desc] - Caller provided description
+ * @param {object} [params.details] - Transaction-specific metadata: { network, size, planName, eventTitle, bankName, token, channel, ... }
+ * @returns {string} Clean description strictly <= 19 characters.
  */
-function getProviderSmsDescription(alertType, amount) {
-  const isCredit = String(alertType).toLowerCase().trim() === 'credit';
-  const prefix = isCredit ? 'Credited ₦' : 'Debited ₦';
-  const clean = typeof amount === 'string' ? amount.replace(/[^0-9.-]/g, '') : amount;
-  const num = typeof clean === 'number' ? clean : parseFloat(clean);
-  if (isNaN(num)) return `${prefix}0`;
+function generateSmsTransactionDescription({ transactionType, alertType, desc, details = {} } = {}) {
+  const MAX_DESC_LENGTH = 19;
+  const isCredit = String(alertType || '').toLowerCase().trim() === 'credit';
+  const type = String(transactionType || '').toLowerCase().trim();
 
-  // 1. Standard clean formatted amount
-  let amtStr = formatSmsAmount(num);
-  let desc = `${prefix}${amtStr}`;
+  // Helper to format network names cleanly (e.g. 'MTN', 'GLO', 'Airtel', '9mobile')
+  function formatNetwork(net) {
+    if (!net) return '';
+    const n = String(net).trim();
+    if (n.toUpperCase() === 'MTN') return 'MTN';
+    if (n.toUpperCase() === 'GLO') return 'GLO';
+    if (n.toUpperCase() === 'AIRTEL') return 'Airtel';
+    if (n.toUpperCase() === '9MOBILE') return '9mobile';
+    return n.charAt(0).toUpperCase() + n.slice(1).toLowerCase();
+  }
 
-  // 2. If exceeding 20 characters, use a shorter numeric format without changing value
-  if (desc.length > 20) {
-    const exp = num.toExponential().replace('+', '');
-    if (Number(exp) === num && `${prefix}${exp}`.length <= 20) {
-      desc = `${prefix}${exp}`;
+  // Helper to simplify data size (e.g. '2.0 GB' -> '2GB', '500.0 MB' -> '500MB', '1.5 GB' -> '1.5GB')
+  function formatDataSize(rawSize) {
+    if (!rawSize) return '';
+    const s = String(rawSize).trim();
+    const match = s.match(/(\d+(?:\.\d+)?)\s*(GB|MB|TB)/i);
+    if (match) {
+      const num = parseFloat(match[1]);
+      const unit = match[2].toUpperCase();
+      const cleanNum = Number.isInteger(num) ? num.toString() : num.toString();
+      return `${cleanNum}${unit}`;
+    }
+    return s.replace(/(GIFTING|SME|CORPORATE|DATA|MONTHLY|WEEKLY|DAILY)/gi, '').trim();
+  }
+
+  // Helper to intelligently shorten title while preserving word boundaries
+  function shortenTitle(rawTitle, maxLen) {
+    if (!rawTitle) return '';
+    const t = String(rawTitle).trim().replace(/\s+/g, ' ');
+    if (t.length <= maxLen) return t;
+    const lastSpace = t.lastIndexOf(' ', maxLen);
+    if (lastSpace > 3) {
+      return t.substring(0, lastSpace).trim();
+    }
+    return t.substring(0, maxLen).trim();
+  }
+
+  let result = '';
+
+  // 1. Airtime Purchase
+  if (type === 'airtime') {
+    const net = formatNetwork(details.network);
+    result = net ? `Airtime ${net}` : 'Airtime Purchase';
+  }
+  // 2. Data Purchase
+  else if (type === 'data') {
+    const net = formatNetwork(details.network);
+    const size = formatDataSize(details.size || details.planName);
+    if (net && size) {
+      result = `${net} Data ${size}`;
+      if (result.length > MAX_DESC_LENGTH) {
+        result = `${net} ${size}`;
+      }
+      if (result.length > MAX_DESC_LENGTH) {
+        result = `${net} Data`;
+      }
+    } else if (net) {
+      result = `${net} Data`;
+    } else if (size) {
+      result = `Data ${size}`;
+    } else {
+      result = 'Data Purchase';
+    }
+  }
+  // 3. Event Ticket Purchase (Buyer)
+  else if (type === 'ticket_purchase') {
+    const title = (details.eventTitle || '').trim();
+    if (title) {
+      const avail = MAX_DESC_LENGTH - 7; // "Ticket " is 7 chars
+      const shortTitle = shortenTitle(title, avail);
+      result = `Ticket ${shortTitle}`;
+    } else {
+      result = 'Ticket Purchase';
+    }
+  }
+  // 4. Event Creator Ticket Sale (Credit to Organizer)
+  else if (type === 'creator_credit') {
+    const title = (details.eventTitle || '').trim();
+    if (title) {
+      const avail = MAX_DESC_LENGTH - 6; // "Sale: " is 6 chars
+      const shortTitle = shortenTitle(title, avail);
+      result = `Sale: ${shortTitle}`;
+    } else {
+      result = 'Ticket Sale';
+    }
+  }
+  // 5. Creator Wallet Withdrawal
+  else if (type === 'creator_withdrawal') {
+    result = 'Creator Withdrawal';
+  }
+  // 6. Main Wallet Withdrawal
+  else if (type === 'withdrawal') {
+    result = 'Wallet Withdrawal';
+  }
+  // 7. Wallet Funding / Deposits
+  else if (type === 'deposit') {
+    if (details.token) {
+      const tok = String(details.token).toUpperCase().trim();
+      result = `${tok} Deposit`;
+      if (result.length > MAX_DESC_LENGTH) {
+        result = 'Crypto Deposit';
+      }
+    } else if (details.channel === 'virtual_account' || details.bank) {
+      result = 'Bank Transfer';
+    } else {
+      result = 'Wallet Funding';
+    }
+  }
+  // 8. Admin Manual Adjustment
+  else if (type === 'admin_adjustment') {
+    result = isCredit ? 'Wallet Credit' : 'Wallet Debit';
+  }
+  // 9. Caller provided clean description (if not the legacy generic "Credited ₦..." or "Debited ₦...")
+  else if (desc && typeof desc === 'string') {
+    const cleanDesc = desc.trim();
+    if (!cleanDesc.startsWith('Credited ₦') && !cleanDesc.startsWith('Debited ₦')) {
+      result = cleanDesc;
     }
   }
 
-  // 3. Safety guarantee: never truncate the amount and never exceed 20 characters
-  if (desc.length > 20) {
-    throw new Error(`SMS alert description exceeds 20 characters without truncation: "${desc}"`);
+  // 10. Fallback if result is still empty
+  if (!result) {
+    if (desc && typeof desc === 'string' && !desc.startsWith('Credited ₦') && !desc.startsWith('Debited ₦')) {
+      result = desc.trim();
+    } else {
+      result = isCredit ? 'Wallet Funding' : 'Wallet Debit';
+    }
   }
 
-  return desc;
+  // Normalize spaces
+  result = result.replace(/\s+/g, ' ').trim();
+
+  // Programmatically enforce the strict 19-character limit (including spaces and punctuation)
+  if (result.length > MAX_DESC_LENGTH) {
+    result = result.substring(0, MAX_DESC_LENGTH).trim();
+  }
+
+  return result;
+}
+
+/**
+ * Backward compatibility wrapper for getProviderSmsDescription.
+ * Guarantees output is strictly <= 19 characters.
+ */
+function getProviderSmsDescription(alertType, amount, transactionType, details) {
+  return generateSmsTransactionDescription({
+    transactionType,
+    alertType,
+    details
+  });
 }
 
 /**
@@ -89,9 +230,10 @@ function getProviderSmsDescription(alertType, amount) {
  * @param {number} params.amount - Transaction amount
  * @param {number} params.userBalance - Applicable balance after transaction
  * @param {'main'|'organizer'} [params.balanceType='main'] - 'main' for Main Wallet, 'organizer' for Event Creator Wallet
- * @param {string} params.desc - Narration / description
+ * @param {string} [params.desc] - Narration / description (replaces generic Credit/Debit, max 19 chars)
  * @param {string} params.reference - Unique transaction reference (for idempotency)
  * @param {string} params.transactionType - Type of transaction (deposit, airtime, data, ticket_purchase, creator_credit, creator_withdrawal, withdrawal)
+ * @param {object} [params.details] - Transaction metadata (e.g. { network, size, eventTitle, bankName, token, channel })
  */
 async function sendTransactionalAlert({
   userId,
@@ -101,7 +243,8 @@ async function sendTransactionalAlert({
   balanceType = 'main',
   desc,
   reference,
-  transactionType
+  transactionType,
+  details = {}
 }) {
   if (!userId || !alertType || amount === undefined || userBalance === undefined || !reference) {
     console.warn('[SMS Alert Service] Missing required parameters. Skipping alert.');
@@ -156,14 +299,13 @@ async function sendTransactionalAlert({
       return { skipped: true, reason: 'insufficient_wallet_balance' };
     }
 
-    // 4. Format description strictly <= 20 characters for provider: "Credited ₦{amount}" or "Debited ₦{amount}"
-    let providerDesc;
-    try {
-      providerDesc = getProviderSmsDescription(alertType, amount);
-    } catch (descErr) {
-      console.warn(`[SMS Alert Service] Description validation failed for user ${userId}:`, descErr.message);
-      return { skipped: true, reason: 'desc_length_exceeded' };
-    }
+    // 4. Format description strictly <= 19 characters identifying actual activity (per critical requirement)
+    const providerDesc = generateSmsTransactionDescription({
+      transactionType,
+      alertType,
+      desc,
+      details
+    });
     const alertId = `SMS-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
     // 5. Call Strowallet SMS API
@@ -290,5 +432,6 @@ async function sendTransactionalAlert({
 module.exports = {
   sendTransactionalAlert,
   formatSmsAmount,
-  getProviderSmsDescription
+  getProviderSmsDescription,
+  generateSmsTransactionDescription
 };

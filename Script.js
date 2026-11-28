@@ -25,7 +25,16 @@ const State = {
   html5QrScanner: null,
   organizerWalletBalance: 0,
   organizerWithdrawals: [],
-  currentCreatorReceiptWithdrawal: null
+  currentCreatorReceiptWithdrawal: null,
+  currentMainReceiptWithdrawal: null,
+  // Crypto State
+  cryptoCoins: [],
+  cryptoRates: {},
+  cryptoUsdNgnRate: 1500,
+  cryptoFixedFeeUsd: 1,
+  userCryptoAddresses: {},
+  activeCryptoDeposit: null,
+  cryptoPollInterval: null
 };
 
 // API Base URL (Relative /api for local development & same-origin production)
@@ -143,12 +152,19 @@ function generateStrongPassword() {
 // Modal Helpers
 function openModal(modalId) {
   const modal = document.getElementById(modalId);
-  if (modal) modal.classList.add('active');
+  if (modal) {
+    modal.classList.add('active');
+    document.body.classList.add('modal-open');
+  }
 }
 
 function closeModal(modalId) {
   const modal = document.getElementById(modalId);
   if (modal) modal.classList.remove('active');
+  const activeModals = document.querySelectorAll('.modal-overlay.active');
+  if (!activeModals || activeModals.length === 0) {
+    document.body.classList.remove('modal-open');
+  }
   if (modalId === 'eventDetailsModal' || modalId === 'eventNotFoundModal') {
     if (window.location.pathname.startsWith('/events/') || window.location.pathname.startsWith('/event/')) {
       window.history.pushState({}, '', '/');
@@ -186,7 +202,9 @@ function navigateToView(viewId) {
     viewTransactions: 'Transaction Ledger',
     viewEvents: 'Events Marketplace & Tickets',
     viewSupport: 'Customer Care Help Desk',
-    viewSettings: 'Account Settings'
+    viewSettings: 'Account Settings',
+    viewCryptoDeposit: 'Cryptocurrency to Naira Conversion',
+    viewReferrals: 'Refer & Earn'
   };
   document.getElementById('pageHeadline').innerText = titles[viewId] || 'STRICTWALLET';
 
@@ -194,6 +212,8 @@ function navigateToView(viewId) {
   if (viewId === 'viewTransactions') loadAllTransactions();
   if (viewId === 'viewSupport') loadUserTickets();
   if (viewId === 'viewEvents') loadMarketplaceEvents();
+  if (viewId === 'viewCryptoDeposit') loadCryptoDepositPage();
+  if (viewId === 'viewReferrals') loadReferralDashboard();
   if (viewId === 'viewSettings') {
     loadOrganizerWallet();
     renderSettingsNameUpdateUI();
@@ -485,6 +505,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   setupEventListeners();
   setupEventsModuleListeners();
 
+  // Check URL query parameters for referral link (?ref=CODE or ?referral=CODE)
+  const refCodeFromUrl = checkUrlReferralParam();
+
   // Check URL pathname or query for shared event or ticket link
   const sharedTarget = getSharedTargetFromUrl() || getPendingReturnTarget();
   if (sharedTarget) {
@@ -506,7 +529,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       const cleanUrl = window.location.origin + window.location.pathname;
       window.history.replaceState({}, document.title, cleanUrl);
     }
-    showAuthScreen('loginCard');
+    // If arriving via referral link, display registration card directly with code applied
+    if (refCodeFromUrl) {
+      showAuthScreen('registerCard');
+      showToast(`Referral code ${refCodeFromUrl} applied! Register to get started.`, 'info');
+    } else {
+      showAuthScreen('loginCard');
+    }
     if (sharedTarget) {
       renderSharedInvitationBanner(sharedTarget);
       if (sharedTarget.type === 'event') {
@@ -577,6 +606,9 @@ async function initUserSession() {
   fetchAndRenderSocialLinks();
 
   showAppScreen();
+
+  // Prompt Virtual Account Suspension Notice Modal if not yet acknowledged
+  checkVirtualAccountSuspensionNotice();
 
   // Automatically return to pending event or ticket if redirected during auth or funding flow
   const pendingTarget = getPendingReturnTarget();
@@ -706,6 +738,70 @@ function renderWalletOverview(overviewData) {
   renderRecentTransactions(overviewData.recentTransactions || []);
 }
 
+// -------------------------------------------------------------
+// VIRTUAL ACCOUNT SUSPENSION NOTICE & ACKNOWLEDGEMENT
+// -------------------------------------------------------------
+function checkVirtualAccountSuspensionNotice() {
+  const user = State.user;
+  if (!user || user.role === 'admin') return;
+
+  const isSuspended = Boolean(
+    user.virtualAccountsSuspended === true ||
+    (State.wallet && State.wallet.virtualAccountSuspended === true) ||
+    (State.wallet && State.wallet.virtualAccountsGloballySuspended === true)
+  );
+
+  // Check persistent acknowledgement from user profile or local storage
+  let localAck = false;
+  try {
+    localAck = localStorage.getItem(`strictwallet_va_ack_${user.id}`) === 'true';
+  } catch (_) {}
+
+  const isAcknowledged = Boolean(user.vaSuspensionAcknowledged === true || localAck === true);
+
+  if (isSuspended && !isAcknowledged) {
+    // Show warning modal promptly upon login or dashboard access
+    setTimeout(() => {
+      openModal('vaSuspensionModal');
+    }, 350);
+  }
+}
+
+async function acknowledgeVaSuspension() {
+  const btn = document.getElementById('btnAcknowledgeVaSuspension');
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
+  }
+
+  // 1. Immediately dismiss modal locally for seamless UX
+  closeModal('vaSuspensionModal');
+
+  if (State.user) {
+    State.user.vaSuspensionAcknowledged = true;
+    try {
+      localStorage.setItem(`strictwallet_va_ack_${State.user.id}`, 'true');
+    } catch (_) {}
+  }
+  if (State.wallet) {
+    State.wallet.vaSuspensionAcknowledged = true;
+  }
+
+  // 2. Persist acknowledgement to backend so it survives across sessions, devices, and logins
+  try {
+    await authFetch('/wallet/virtual-account/acknowledge-suspension', {
+      method: 'POST'
+    });
+  } catch (err) {
+    console.warn('[VA Suspension] Error persisting acknowledgement:', err);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = 'I UNDERSTAND';
+    }
+  }
+}
+
 // Render Sterling Bank Virtual Account details or generate button
 function renderSterlingAccount(wallet) {
   const notGenEl = document.getElementById('sterlingAccountNotGenerated');
@@ -714,6 +810,12 @@ function renderSterlingAccount(wallet) {
   const accNumEl = document.getElementById('sterlingAccountNumberDisplay');
   const accNameEl = document.getElementById('sterlingAccountNameDisplay');
   const errEl = document.getElementById('generateAccountErrorMsg');
+  const badgeEl = document.getElementById('sterlingAccountBadge');
+  const iconBadgeEl = document.getElementById('sterlingAccountIconBadge');
+  const suspNoticeEl = document.getElementById('sterlingAccountSuspensionNotice');
+  const instWrapEl = document.getElementById('sterlingAccountInstructionWrap');
+  const instTextEl = document.getElementById('sterlingAccountInstructionText');
+  const copyBtn = document.getElementById('btnCopySterlingAccount');
 
   if (!notGenEl || !activeEl) return;
 
@@ -722,6 +824,12 @@ function renderSterlingAccount(wallet) {
     errEl.innerText = '';
   }
 
+  const isSuspended = Boolean(
+    (wallet && wallet.virtualAccountSuspended === true) ||
+    (wallet && wallet.virtualAccountsGloballySuspended === true) ||
+    (State.user && State.user.virtualAccountsSuspended === true)
+  );
+
   const virtualAcc = (wallet && wallet.virtualAccountNumber) || (State.user && State.user.virtualAccountNumber);
 
   if (virtualAcc) {
@@ -729,17 +837,86 @@ function renderSterlingAccount(wallet) {
     notGenEl.style.display = 'none';
     activeEl.style.display = 'flex';
 
-    if (bankNameEl) bankNameEl.innerText = (wallet && wallet.virtualBankName) || (State.user && State.user.virtualBankName) || 'Sterling Bank';
+    if (bankNameEl) {
+      bankNameEl.innerText = isSuspended
+        ? 'Sterling Bank (Suspended)'
+        : ((wallet && wallet.virtualBankName) || (State.user && State.user.virtualBankName) || 'Sterling Bank');
+    }
     if (accNumEl) accNumEl.innerText = virtualAcc;
     if (accNameEl) accNameEl.innerText = (wallet && wallet.virtualAccountName) || (State.user && (State.user.virtualAccountName || State.user.fullName || `${State.user.firstName || ''} ${State.user.lastName || ''}`.trim())) || 'STRICTWALLET Customer';
+
+    if (isSuspended) {
+      if (badgeEl) {
+        badgeEl.innerHTML = '<i class="fa-solid fa-ban"></i> TEMPORARILY SUSPENDED';
+        badgeEl.style.background = 'rgba(239, 68, 68, 0.18)';
+        badgeEl.style.color = '#f87171';
+        badgeEl.style.border = '1px solid rgba(239, 68, 68, 0.4)';
+      }
+      if (iconBadgeEl) {
+        iconBadgeEl.innerHTML = '<i class="fa-solid fa-triangle-exclamation" style="color: #f87171;"></i>';
+        iconBadgeEl.style.background = 'rgba(239, 68, 68, 0.15)';
+      }
+      if (suspNoticeEl) suspNoticeEl.style.display = 'block';
+      if (instWrapEl) {
+        instWrapEl.style.background = 'rgba(239, 68, 68, 0.08)';
+        instWrapEl.style.borderLeft = '3px solid #ef4444';
+      }
+      if (instTextEl) {
+        instTextEl.style.color = '#fca5a5';
+        instTextEl.innerHTML = '<i class="fa-solid fa-circle-exclamation" style="color: #ef4444; margin-right: 4px;"></i> Strowallet virtual accounts are currently suspended platform-wide. Do NOT transfer money to this account number until further notice.';
+      }
+      if (copyBtn) {
+        copyBtn.title = 'Virtual account suspended. Do not transfer funds.';
+      }
+    } else {
+      if (badgeEl) {
+        badgeEl.innerHTML = 'Automated Bank Funding';
+        badgeEl.style.background = 'rgba(0, 208, 156, 0.12)';
+        badgeEl.style.color = 'var(--accent-emerald)';
+        badgeEl.style.border = 'none';
+      }
+      if (iconBadgeEl) {
+        iconBadgeEl.innerHTML = '<i class="fa-solid fa-shield-halved"></i>';
+        iconBadgeEl.style.background = '';
+      }
+      if (suspNoticeEl) suspNoticeEl.style.display = 'none';
+      if (instWrapEl) {
+        instWrapEl.style.background = 'rgba(0, 208, 156, 0.06)';
+        instWrapEl.style.borderLeft = '3px solid var(--accent-emerald)';
+      }
+      if (instTextEl) {
+        instTextEl.style.color = 'var(--text-secondary)';
+        instTextEl.innerHTML = '<i class="fa-solid fa-circle-info" style="color: var(--accent-emerald); margin-right: 4px;"></i> Transfer money into this account from any bank app or USSD to fund your STRICTWALLET wallet. (₦25 fee charged per incoming transfer).';
+      }
+      if (copyBtn) {
+        copyBtn.title = 'Copy Account Number';
+      }
+    }
   } else {
     // Virtual account not yet generated: Show generate button for authenticated user, hide details
     notGenEl.style.display = 'flex';
     activeEl.style.display = 'none';
     const btn = document.getElementById('btnGenerateVirtualAccount');
+    const descEl = document.getElementById('sterlingAccountNotGenDesc');
+
     if (btn) {
-      btn.disabled = false;
-      btn.innerHTML = '<i class="fa-solid fa-plus-circle"></i> Generate Virtual Account Number';
+      if (isSuspended) {
+        btn.disabled = true;
+        btn.style.opacity = '0.6';
+        btn.style.cursor = 'not-allowed';
+        btn.innerHTML = '<i class="fa-solid fa-ban"></i> Account Generation Temporarily Suspended';
+        if (descEl) {
+          descEl.innerText = 'Virtual bank account generation is currently suspended platform-wide until further notice. Please use card deposit or other available payment methods to fund your wallet.';
+        }
+      } else {
+        btn.disabled = false;
+        btn.style.opacity = '1';
+        btn.style.cursor = 'pointer';
+        btn.innerHTML = '<i class="fa-solid fa-plus-circle"></i> Generate Virtual Account Number';
+        if (descEl) {
+          descEl.innerText = 'Fund your STRICTWALLET wallet directly by bank transfer from any Nigerian banking app or USSD using a dedicated Sterling Bank virtual account assigned to your name.';
+        }
+      }
     }
   }
 
@@ -765,6 +942,12 @@ function renderSettingsNameUpdateUI() {
     return;
   }
 
+  const isSuspended = Boolean(
+    (State.wallet && State.wallet.virtualAccountSuspended === true) ||
+    (State.wallet && State.wallet.virtualAccountsGloballySuspended === true) ||
+    user.virtualAccountsSuspended === true
+  );
+
   const virtualAcc = (State.wallet && State.wallet.virtualAccountNumber) || user.virtualAccountNumber;
 
   // Case 1: Virtual account is already assigned
@@ -777,7 +960,11 @@ function renderSettingsNameUpdateUI() {
       const bankNameEl = document.getElementById('settingsBankNameDisplay');
       const accNumEl = document.getElementById('settingsAccountNumberDisplay');
       const accNameEl = document.getElementById('settingsAccountNameDisplay');
-      if (bankNameEl) bankNameEl.innerText = (State.wallet && State.wallet.virtualBankName) || user.virtualBankName || 'Sterling Bank';
+      if (bankNameEl) {
+        bankNameEl.innerText = isSuspended
+          ? 'Sterling Bank (Suspended)'
+          : ((State.wallet && State.wallet.virtualBankName) || user.virtualBankName || 'Sterling Bank');
+      }
       if (accNumEl) accNumEl.innerText = virtualAcc;
       if (accNameEl) accNameEl.innerText = (State.wallet && State.wallet.virtualAccountName) || user.virtualAccountName || user.fullName || `${user.firstName || ''} ${user.lastName || ''}`.trim() || 'STRICTWALLET Customer';
     }
@@ -807,8 +994,17 @@ function renderSettingsNameUpdateUI() {
       vaPrompt.style.display = 'block';
       const promptBtn = document.getElementById('btnSettingsGenerateVirtualAccount');
       if (promptBtn) {
-        promptBtn.disabled = false;
-        promptBtn.innerHTML = '<i class="fa-solid fa-plus-circle"></i> Generate Virtual Account Number';
+        if (isSuspended) {
+          promptBtn.disabled = true;
+          promptBtn.style.opacity = '0.6';
+          promptBtn.style.cursor = 'not-allowed';
+          promptBtn.innerHTML = '<i class="fa-solid fa-ban"></i> Generation Temporarily Suspended';
+        } else {
+          promptBtn.disabled = false;
+          promptBtn.style.opacity = '1';
+          promptBtn.style.cursor = 'pointer';
+          promptBtn.innerHTML = '<i class="fa-solid fa-plus-circle"></i> Generate Virtual Account Number';
+        }
       }
     }
   }
@@ -988,6 +1184,15 @@ function triggerVirtualAccountGenerationFromSettings() {
 
 // Copy Virtual Account Number in Settings
 function copySettingsVirtualAccount() {
+  const isSuspended = Boolean(
+    State.user?.virtualAccountsSuspended ||
+    State.wallet?.virtualAccountSuspended ||
+    State.wallet?.virtualAccountsGloballySuspended
+  );
+  if (isSuspended) {
+    showToast('DO NOT TRANSFER: Virtual accounts are temporarily suspended until further notice.', 'error');
+    return;
+  }
   const accNum = document.getElementById('settingsAccountNumberDisplay')?.innerText?.trim();
   if (!accNum || accNum === '--') return;
   navigator.clipboard.writeText(accNum).then(() => {
@@ -999,6 +1204,16 @@ function copySettingsVirtualAccount() {
 
 // Generate Sterling Bank virtual account for existing users
 async function generateSterlingVirtualAccount() {
+  const isSuspended = Boolean(
+    State.user?.virtualAccountsSuspended ||
+    State.wallet?.virtualAccountSuspended ||
+    State.wallet?.virtualAccountsGloballySuspended
+  );
+  if (isSuspended) {
+    showToast('Virtual bank accounts are currently suspended until further notice.', 'error');
+    return;
+  }
+
   const btn = document.getElementById('btnGenerateVirtualAccount');
   const settingsBtn = document.getElementById('btnSettingsGenerateVirtualAccount');
   const errEl = document.getElementById('generateAccountErrorMsg');
@@ -1111,6 +1326,16 @@ async function generateSterlingVirtualAccount() {
 
 // Copy Sterling Bank account number with toast notification and button feedback
 function copySterlingAccountNumber() {
+  const isSuspended = Boolean(
+    State.user?.virtualAccountsSuspended ||
+    State.wallet?.virtualAccountSuspended ||
+    State.wallet?.virtualAccountsGloballySuspended
+  );
+  if (isSuspended) {
+    showToast('DO NOT TRANSFER: Virtual accounts are temporarily suspended until further notice.', 'error');
+    return;
+  }
+
   const accNumEl = document.getElementById('sterlingAccountNumberDisplay');
   const copyText = document.getElementById('copySterlingText');
   const copyIcon = document.getElementById('copySterlingIcon');
@@ -1156,6 +1381,22 @@ function fallbackCopy(text, onSuccess) {
     showToast('Could not copy automatically. Account number: ' + text, 'info');
   }
   document.body.removeChild(textArea);
+}
+
+// Reload Main Wallet Overview and Transaction History
+async function loadWalletOverview() {
+  try {
+    const { ok, data } = await authFetch('/wallet/overview');
+    if (ok && data?.success) {
+      if (data.wallet) {
+        State.wallet = data.wallet;
+        updateBalanceDisplay();
+      }
+      renderWalletOverview(data);
+    }
+  } catch (err) {
+    console.warn('Could not refresh wallet overview:', err);
+  }
 }
 
 function updateBalanceDisplay() {
@@ -1266,6 +1507,7 @@ function renderRecentTransactions(transactions) {
     let typeIcon = tx.type === 'deposit' ? '<i class="fa-solid fa-arrow-down" style="color: var(--accent-emerald);"></i> Deposit' : 
                    tx.type === 'airtime' ? '<i class="fa-solid fa-mobile-screen-button" style="color: #38BDF8;"></i> Airtime' : 
                    tx.type === 'withdrawal' ? '<i class="fa-solid fa-arrow-up-from-bracket" style="color: #F87171;"></i> Withdrawal' :
+                   (String(tx.type || '').toLowerCase() === 'debit') ? '<i class="fa-solid fa-circle-minus" style="color: #F87171;"></i> Debit' :
                    '<i class="fa-solid fa-wifi" style="color: #8B5CF6;"></i> Data';
 
     const isPending = (tx.status === 'Pending' || tx.status === 'Processing') && tx.type === 'deposit';
@@ -1358,6 +1600,21 @@ function setupEventListeners() {
     showToast('Ultra-secure password generated and applied! Please note it down safely.', 'success');
   });
 
+  // Referral Code Input Listener (Live Validation & Formatting)
+  const regRefInput = document.getElementById('regReferralCode');
+  if (regRefInput) {
+    let refDebounce = null;
+    regRefInput.addEventListener('input', (e) => {
+      clearTimeout(refDebounce);
+      refDebounce = setTimeout(() => {
+        validateReferralCodeInput(e.target.value);
+      }, 400);
+    });
+    regRefInput.addEventListener('blur', (e) => {
+      validateReferralCodeInput(e.target.value);
+    });
+  }
+
   // 1. REGISTRATION SUBMISSION
   document.getElementById('registerForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1368,6 +1625,7 @@ function setupEventListeners() {
     const nextOfKin = document.getElementById('regNextOfKin')?.value.trim() || '';
     const password = document.getElementById('regPassword')?.value || '';
     const confirmPassword = document.getElementById('regConfirmPassword')?.value || '';
+    const referralCode = document.getElementById('regReferralCode')?.value.trim().toUpperCase() || localStorage.getItem('strictwallet_ref') || '';
 
     // Validation
     if (!firstName) {
@@ -1424,7 +1682,7 @@ function setupEventListeners() {
 
     const btn = document.getElementById('regSubmitBtn');
     btn.disabled = true;
-    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Registering...`;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Processing Registration...`;
 
     const { ok, data } = await authFetch('/auth/register', {
       method: 'POST',
@@ -1436,7 +1694,8 @@ function setupEventListeners() {
         phone,
         nextOfKin,
         password,
-        confirmPassword
+        confirmPassword,
+        referralCode
       })
     });
 
@@ -1444,14 +1703,119 @@ function setupEventListeners() {
     btn.innerHTML = `<i class="fa-solid fa-user-plus"></i> Register`;
 
     if (ok && data.success) {
-      State.token = data.token;
-      localStorage.setItem('strictwallet_token', data.token);
-      showToast(data.message, 'success');
-      await initUserSession();
-      checkForReturnedPayment();
+      if (data.requiresOtp) {
+        currentRegistrationId = data.regId;
+        currentRegistrationPhone = data.phone;
+        const maskedEl = document.getElementById('regOtpMaskedPhone');
+        if (maskedEl) maskedEl.innerText = data.maskedPhone || data.phone;
+        document.getElementById('registerForm').style.display = 'none';
+        document.getElementById('registerOtpForm').style.display = 'block';
+        startRegResendCountdown(55);
+        const otpInput = document.getElementById('regOtpInput');
+        if (otpInput) {
+          otpInput.value = '';
+          otpInput.focus();
+        }
+        showToast(data.message, 'info');
+      } else if (data.token) {
+        State.token = data.token;
+        localStorage.setItem('strictwallet_token', data.token);
+        showToast(data.message, 'success');
+        await initUserSession();
+        checkForReturnedPayment();
+      }
     } else {
       showToast(data.message || 'Registration failed. Please check your inputs.', 'error');
     }
+  });
+
+  // 1b. REGISTRATION OTP SUBMISSION
+  let currentRegistrationId = null;
+  let currentRegistrationPhone = null;
+  let regResendInterval = null;
+
+  function startRegResendCountdown(seconds = 55) {
+    const btn = document.getElementById('regResendOtpBtn');
+    const timerEl = document.getElementById('regResendTimer');
+    if (!btn || !timerEl) return;
+    clearInterval(regResendInterval);
+    let remaining = seconds;
+    btn.disabled = true;
+    btn.innerHTML = `Resend Code (<span id="regResendTimer">${remaining}</span>s)`;
+    regResendInterval = setInterval(() => {
+      remaining--;
+      if (remaining <= 0) {
+        clearInterval(regResendInterval);
+        btn.disabled = false;
+        btn.innerHTML = 'Resend Code';
+      } else {
+        const liveTimer = document.getElementById('regResendTimer');
+        if (liveTimer) liveTimer.innerText = remaining;
+      }
+    }, 1000);
+  }
+
+  document.getElementById('registerOtpForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const otp = (document.getElementById('regOtpInput')?.value || '').trim();
+    if (!otp || !/^\d{5}$/.test(otp)) {
+      showToast('Please enter the exact 5-digit verification code.', 'warning');
+      document.getElementById('regOtpInput')?.focus();
+      return;
+    }
+
+    const btn = document.getElementById('regVerifyOtpBtn');
+    btn.disabled = true;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Verifying Code...`;
+
+    const { ok, data } = await authFetch('/auth/register-verify-otp', {
+      method: 'POST',
+      body: JSON.stringify({ regId: currentRegistrationId, otp })
+    });
+
+    btn.disabled = false;
+    btn.innerHTML = `<i class="fa-solid fa-circle-check"></i> Verify & Complete Registration`;
+
+    if (ok && data.success) {
+      clearInterval(regResendInterval);
+      State.token = data.token;
+      localStorage.setItem('strictwallet_token', data.token);
+      showToast(data.message, 'success');
+      document.getElementById('registerOtpForm').reset();
+      document.getElementById('registerOtpForm').style.display = 'none';
+      document.getElementById('registerForm').style.display = 'block';
+      await initUserSession();
+      checkForReturnedPayment();
+    } else {
+      showToast(data.message || 'Verification failed. Please check code and try again.', 'error');
+    }
+  });
+
+  document.getElementById('regResendOtpBtn')?.addEventListener('click', async () => {
+    if (!currentRegistrationId) return;
+    const btn = document.getElementById('regResendOtpBtn');
+    btn.disabled = true;
+    btn.innerText = 'Sending...';
+
+    const { ok, data } = await authFetch('/auth/register-resend-otp', {
+      method: 'POST',
+      body: JSON.stringify({ regId: currentRegistrationId })
+    });
+
+    if (ok && data.success) {
+      showToast(data.message, 'success');
+      startRegResendCountdown(55);
+    } else {
+      showToast(data.message || 'Could not resend verification code.', 'error');
+      btn.disabled = false;
+      btn.innerText = 'Resend Code';
+    }
+  });
+
+  document.getElementById('regBackToFormBtn')?.addEventListener('click', () => {
+    clearInterval(regResendInterval);
+    document.getElementById('registerOtpForm').style.display = 'none';
+    document.getElementById('registerForm').style.display = 'block';
   });
 
   // 2. LOGIN SUBMISSION
@@ -1487,8 +1851,32 @@ function setupEventListeners() {
     }
   });
 
-  // 3. PASSWORD RECOVERY STEP 1: VERIFY NEXT OF KIN
+  // 3. PASSWORD RECOVERY STEP 1: VERIFY NEXT OF KIN & DISPATCH OTP
+  let currentRecoveryToken = null;
   let recoveryResetToken = null;
+  let recResendInterval = null;
+
+  function startRecResendCountdown(seconds = 55) {
+    const btn = document.getElementById('recResendOtpBtn');
+    const timerEl = document.getElementById('recResendTimer');
+    if (!btn || !timerEl) return;
+    clearInterval(recResendInterval);
+    let remaining = seconds;
+    btn.disabled = true;
+    btn.innerHTML = `Resend OTP (<span id="recResendTimer">${remaining}</span>s)`;
+    recResendInterval = setInterval(() => {
+      remaining--;
+      if (remaining <= 0) {
+        clearInterval(recResendInterval);
+        btn.disabled = false;
+        btn.innerHTML = 'Resend OTP';
+      } else {
+        const liveTimer = document.getElementById('recResendTimer');
+        if (liveTimer) liveTimer.innerText = remaining;
+      }
+    }, 1000);
+  }
+
   document.getElementById('recoveryVerifyForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const identifier = document.getElementById('recEmail').value.trim();
@@ -1496,7 +1884,7 @@ function setupEventListeners() {
 
     const btn = document.getElementById('recVerifyBtn');
     btn.disabled = true;
-    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Verifying...`;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Verifying Next of Kin...`;
 
     const { ok, data } = await authFetch('/auth/recover-verify', {
       method: 'POST',
@@ -1507,16 +1895,87 @@ function setupEventListeners() {
     btn.innerHTML = `<i class="fa-solid fa-check"></i> Verify Security Answer`;
 
     if (ok && data.success) {
-      recoveryResetToken = data.resetToken;
+      currentRecoveryToken = data.recoveryToken;
+      const maskedEl = document.getElementById('recOtpMaskedPhone');
+      if (maskedEl) maskedEl.innerText = data.maskedPhone || '';
       document.getElementById('recoveryVerifyForm').style.display = 'none';
-      document.getElementById('recoveryResetForm').style.display = 'block';
+      document.getElementById('recoveryOtpForm').style.display = 'block';
+      startRecResendCountdown(55);
+      const otpInput = document.getElementById('recOtpInput');
+      if (otpInput) {
+        otpInput.value = '';
+        otpInput.focus();
+      }
       showToast(data.message, 'success');
     } else {
       showToast(data.message || 'Security verification failed.', 'error');
     }
   });
 
-  // 4. PASSWORD RECOVERY STEP 2: SET NEW PASSWORD
+  // 3b. PASSWORD RECOVERY STEP 2: VERIFY OTP
+  document.getElementById('recoveryOtpForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const otp = (document.getElementById('recOtpInput')?.value || '').trim();
+    if (!otp || !/^\d{5}$/.test(otp)) {
+      showToast('Please enter the exact 5-digit OTP.', 'warning');
+      document.getElementById('recOtpInput')?.focus();
+      return;
+    }
+
+    const btn = document.getElementById('recVerifyOtpBtn');
+    btn.disabled = true;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Verifying OTP...`;
+
+    const { ok, data } = await authFetch('/auth/recover-verify-otp', {
+      method: 'POST',
+      body: JSON.stringify({ recoveryToken: currentRecoveryToken, otp })
+    });
+
+    btn.disabled = false;
+    btn.innerHTML = `<i class="fa-solid fa-check"></i> Verify OTP & Set New Password`;
+
+    if (ok && data.success) {
+      clearInterval(recResendInterval);
+      recoveryResetToken = data.resetToken;
+      document.getElementById('recoveryOtpForm').style.display = 'none';
+      document.getElementById('recoveryResetForm').style.display = 'block';
+      document.getElementById('recNewPassword')?.focus();
+      showToast(data.message, 'success');
+    } else {
+      showToast(data.message || 'Invalid or expired OTP code.', 'error');
+    }
+  });
+
+  // 3c. PASSWORD RECOVERY RESEND OTP
+  document.getElementById('recResendOtpBtn')?.addEventListener('click', async () => {
+    if (!currentRecoveryToken) return;
+    const btn = document.getElementById('recResendOtpBtn');
+    btn.disabled = true;
+    btn.innerText = 'Sending...';
+
+    const { ok, data } = await authFetch('/auth/recover-resend-otp', {
+      method: 'POST',
+      body: JSON.stringify({ recoveryToken: currentRecoveryToken })
+    });
+
+    if (ok && data.success) {
+      showToast(data.message, 'success');
+      startRecResendCountdown(55);
+    } else {
+      showToast(data.message || 'Could not resend OTP.', 'error');
+      btn.disabled = false;
+      btn.innerText = 'Resend OTP';
+    }
+  });
+
+  // 3d. BACK TO SECURITY QUESTION
+  document.getElementById('recBackToVerifyBtn')?.addEventListener('click', () => {
+    clearInterval(recResendInterval);
+    document.getElementById('recoveryOtpForm').style.display = 'none';
+    document.getElementById('recoveryVerifyForm').style.display = 'block';
+  });
+
+  // 4. PASSWORD RECOVERY STEP 3: SET NEW PASSWORD
   document.getElementById('recoveryResetForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const newPassword = document.getElementById('recNewPassword').value;
@@ -1547,8 +2006,12 @@ function setupEventListeners() {
     if (ok && data.success) {
       showToast(data.message, 'success');
       document.getElementById('recoveryResetForm').reset();
+      document.getElementById('recoveryOtpForm')?.reset();
       document.getElementById('recoveryVerifyForm').reset();
+      currentRecoveryToken = null;
+      recoveryResetToken = null;
       document.getElementById('recoveryResetForm').style.display = 'none';
+      document.getElementById('recoveryOtpForm').style.display = 'none';
       document.getElementById('recoveryVerifyForm').style.display = 'block';
       showAuthScreen('loginCard');
     } else {
@@ -2143,6 +2606,25 @@ async function loadAllTransactions() {
 }
 
 function showReceiptModal(tx) {
+  if (!tx) return;
+
+  const txType = String(tx.type || '').toLowerCase();
+
+  // Dedicated Single Professional Receipt Handler for Main Wallet Withdrawals
+  if (txType === 'withdrawal') {
+    const txStatus = String(tx.status || '').toLowerCase();
+    if (txStatus === 'successful' || txStatus === 'completed') {
+      showMainWalletWithdrawalReceipt(tx);
+    } else if (txStatus === 'pending' || txStatus === 'processing') {
+      showMainWalletWithdrawalPending(tx);
+    } else if (txStatus === 'failed') {
+      showMainWalletWithdrawalFailed(tx, tx.failureReason || 'Transfer could not be completed.');
+    } else {
+      showMainWalletWithdrawalReceipt(tx);
+    }
+    return;
+  }
+
   const body = document.getElementById('txReceiptBody');
   if (!body) return;
 
@@ -2153,12 +2635,11 @@ function showReceiptModal(tx) {
   else if (tx.status === 'Cancelled') badgeClass = 'badge-cancelled';
 
   const isDeposit = tx.type === 'deposit';
-  const isWithdrawal = tx.type === 'withdrawal';
 
   body.innerHTML = `
     <div style="text-align: center; margin-bottom: 20px;">
       <img src="Image.png" alt="STRICTWALLET" style="height: 44px; margin-bottom: 8px;" onerror="this.style.display='none'">
-      <h3 style="font-size: 1.1rem; color: #FFF;">STRICTWALLET ${isWithdrawal ? 'WITHDRAWAL' : 'TRANSACTION'} RECEIPT</h3>
+      <h3 style="font-size: 1.1rem; color: #FFF;">STRICTWALLET TRANSACTION RECEIPT</h3>
       <span class="badge ${badgeClass}" style="margin-top: 6px;">${tx.status}</span>
     </div>
 
@@ -2173,40 +2654,13 @@ function showReceiptModal(tx) {
       </div>
       <div style="display: flex; justify-content: space-between;">
         <span style="color: var(--text-muted);">Transaction Type:</span>
-        <strong style="color: #FFF; text-transform: uppercase;">${isWithdrawal ? 'MAIN WALLET WITHDRAWAL' : tx.type}</strong>
+        <strong style="color: #FFF; text-transform: uppercase;">${tx.type}</strong>
       </div>
       ${isDeposit && tx.channel ? `
       <div style="display: flex; justify-content: space-between;">
         <span style="color: var(--text-muted);">Payment Channel:</span>
         <span style="color: #FFF; text-transform: capitalize;">${tx.channel}${tx.cardType ? ` (${tx.cardType})` : ''}${tx.bank ? ` - ${tx.bank}` : ''}</span>
       </div>` : ''}
-      ${isWithdrawal ? `
-      <div style="display: flex; justify-content: space-between;">
-        <span style="color: var(--text-muted);">Destination Bank:</span>
-        <strong style="color: #FFF;">${escapeHTML(tx.bankName || 'Bank')}</strong>
-      </div>
-      <div style="display: flex; justify-content: space-between;">
-        <span style="color: var(--text-muted);">Account Name:</span>
-        <strong style="color: #FFF;">${escapeHTML(tx.accountName || '-')}</strong>
-      </div>
-      <div style="display: flex; justify-content: space-between;">
-        <span style="color: var(--text-muted);">Account Number:</span>
-        <span style="color: #FFF; font-family: var(--font-mono);">${formatMaskedAccount(tx.accountNumber)}</span>
-      </div>
-      <div style="display: flex; justify-content: space-between;">
-        <span style="color: var(--text-muted);">Withdrawal Fee:</span>
-        <span style="color: var(--text-secondary); font-family: var(--font-mono);">${formatNaira(tx.charge || 20)}</span>
-      </div>
-      ${tx.stampDuty && tx.stampDuty > 0 ? `
-      <div style="display: flex; justify-content: space-between;">
-        <span style="color: var(--text-muted);">Stamp Duty:</span>
-        <span style="color: var(--text-secondary); font-family: var(--font-mono);">${formatNaira(tx.stampDuty)}</span>
-      </div>` : ''}
-      <div style="display: flex; justify-content: space-between;">
-        <span style="color: var(--text-muted);">Total Wallet Deducted:</span>
-        <strong style="color: #FFF; font-family: var(--font-mono);">${formatNaira(tx.totalDeducted || (tx.amount + (tx.charge || 20) + (tx.stampDuty || 0)))}</strong>
-      </div>
-      ` : ''}
       ${tx.network ? `
       <div style="display: flex; justify-content: space-between;">
         <span style="color: var(--text-muted);">Network:</span>
@@ -2221,13 +2675,13 @@ function showReceiptModal(tx) {
         <span style="color: var(--text-muted);">Date & Time:</span>
         <span style="color: #FFF;">${formatDateTime(tx.createdAt)}</span>
       </div>
-      ${!isWithdrawal && tx.fee && tx.fee > 0 ? `
+      ${tx.fee && tx.fee > 0 ? `
       <div style="display: flex; justify-content: space-between;">
         <span style="color: var(--text-muted);">Processing Fee:</span>
         <span style="color: var(--text-muted); font-family: var(--font-mono);">${formatNaira(tx.fee)}</span>
       </div>` : ''}
       <div style="display: flex; justify-content: space-between; border-top: 1px solid var(--border-color); padding-top: 10px; font-size: 1.1rem;">
-        <span style="color: var(--text-muted);">${isDeposit ? 'Amount Credited:' : (isWithdrawal ? 'Amount Sent to Bank:' : 'Amount Paid:')}</span>
+        <span style="color: var(--text-muted);">${isDeposit ? 'Amount Credited:' : 'Amount Paid:'}</span>
         <strong style="color: var(--accent-emerald); font-family: var(--font-mono);">${formatNaira(tx.amount)}</strong>
       </div>
     </div>
@@ -2495,7 +2949,6 @@ async function submitMainWalletWithdrawal() {
     });
 
     if (ok && data?.success) {
-      showToast(data.message || 'Withdrawal processed successfully!', 'success');
       closeModal('mainWalletWithdrawModal');
 
       if (data.newBalance !== undefined && State.wallet) {
@@ -2505,11 +2958,17 @@ async function submitMainWalletWithdrawal() {
 
       await loadWalletOverview();
 
-      if (data.transaction) {
-        showReceiptModal(data.transaction);
+      const tx = data.transaction;
+      if (tx && tx.status === 'Successful') {
+        showToast(data.message || 'Withdrawal processed successfully!', 'success');
+        showMainWalletWithdrawalReceipt(tx);
+      } else if (tx && (tx.status === 'Pending' || tx.status === 'Processing')) {
+        showToast(data.message || 'Withdrawal submitted and currently pending with provider.', 'warning');
+        showMainWalletWithdrawalPending(tx);
+      } else {
+        showToast(data.message || 'Withdrawal request processed.', 'info');
       }
     } else {
-      showToast(data?.message || 'Withdrawal request failed.', 'error');
       closeModal('mainWalletWithdrawModal');
 
       if (data?.newBalance !== undefined && State.wallet) {
@@ -2519,18 +2978,618 @@ async function submitMainWalletWithdrawal() {
 
       await loadWalletOverview();
 
-      if (data?.transaction) {
-        showReceiptModal(data.transaction);
+      const tx = data?.transaction;
+      const errorMsg = data?.message || 'Withdrawal request failed.';
+      showToast(errorMsg, 'error');
+
+      if (tx && tx.status === 'Failed') {
+        showMainWalletWithdrawalFailed(tx, errorMsg);
+      } else if (tx && (tx.status === 'Pending' || tx.status === 'Processing')) {
+        showMainWalletWithdrawalPending(tx);
       }
     }
   } catch (err) {
-    showToast('Error communicating with withdrawal service.', 'error');
+    console.error('Error submitting withdrawal:', err);
+    showToast(err?.message || 'Error communicating with withdrawal service.', 'error');
   } finally {
     if (btn) {
       btn.disabled = false;
       btn.innerHTML = `<i class="fa-solid fa-arrow-up-from-bracket"></i> Confirm Withdrawal`;
     }
   }
+}
+
+// -------------------------------------------------------------
+// MAIN WALLET PROFESSIONAL TRANSACTION RECEIPT ENGINE
+// -------------------------------------------------------------
+
+function showMainWalletWithdrawalReceipt(tx) {
+  if (!tx) return;
+  State.currentMainReceiptWithdrawal = tx;
+
+  const titleEl = document.getElementById('mainWthReceiptModalTitle');
+  const subtitleEl = document.getElementById('mainWthReceiptModalSubtitle');
+  const bodyEl = document.getElementById('mainWalletWithdrawalReceiptBody');
+  const footerEl = document.getElementById('mainWalletWithdrawalReceiptFooter');
+
+  if (!bodyEl) return;
+
+  if (titleEl) {
+    titleEl.innerHTML = `<i class="fa-solid fa-receipt" style="color: var(--accent-emerald);"></i> Withdrawal Receipt`;
+  }
+  if (subtitleEl) {
+    subtitleEl.style.display = 'none';
+  }
+
+  const amount = parseFloat(tx.amount || 0);
+  const fee = parseFloat(tx.charge || 20.00);
+  const stampDuty = parseFloat(tx.stampDuty || 0);
+  const totalDeducted = parseFloat(tx.totalDeducted || (amount + fee + stampDuty));
+  const maskedAcc = formatMaskedAccount(tx.accountNumber);
+  const txDate = tx.createdAt ? new Date(tx.createdAt) : new Date();
+  const dateStr = txDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  const timeStr = txDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+  const formattedDateTime = `${dateStr}, ${timeStr}`;
+  const narration = escapeHTML(tx.narration || tx.description || 'Main wallet withdrawal');
+
+  bodyEl.innerHTML = `
+    <!-- Professional Receipt Card (Single Authoritative Source of Truth) -->
+    <div class="professional-receipt-container" id="printableMainReceipt">
+      
+      <!-- Brand & Status Header -->
+      <div class="receipt-brand-row">
+        <div class="receipt-brand-identity">
+          <img src="Image.png" alt="STRICTWALLET" class="receipt-brand-logo" onerror="this.style.display='none'">
+          <div class="receipt-brand-names">
+            <span class="receipt-brand-primary">STRICTWALLET</span>
+            <span class="receipt-brand-tagline">MAIN WALLET WITHDRAWAL</span>
+          </div>
+        </div>
+        <div class="receipt-status-pill success">
+          <i class="fa-solid fa-circle-check"></i> SUCCESSFUL
+        </div>
+      </div>
+
+      <!-- Hero Amount Box -->
+      <div class="receipt-hero-amount-card">
+        <span class="receipt-amount-label">AMOUNT WITHDRAWN</span>
+        <div class="receipt-amount-value">${formatNaira(amount)}</div>
+        <div class="receipt-amount-dest">
+          <i class="fa-solid fa-building-columns"></i> ${escapeHTML(tx.bankName || 'Bank')} • ${maskedAcc}
+        </div>
+      </div>
+
+      <!-- Details Data Table -->
+      <div class="receipt-data-table">
+        <div class="receipt-data-row">
+          <span class="data-label">Transaction Reference:</span>
+          <span class="data-value mono" style="display: inline-flex; align-items: center;">
+            <code style="color: var(--accent-emerald); font-weight: 700; font-size: 0.82rem;">${escapeHTML(tx.id || 'N/A')}</code>
+            <button type="button" class="receipt-copy-btn" onclick="copyReceiptText('${escapeHTML(tx.id || '')}', 'Transaction Reference')" title="Copy Reference">
+              <i class="fa-regular fa-copy"></i>
+            </button>
+          </span>
+        </div>
+
+        ${tx.providerReference ? `
+        <div class="receipt-data-row">
+          <span class="data-label">Provider Reference:</span>
+          <span class="data-value mono" style="font-size: 0.82rem;">${escapeHTML(tx.providerReference)}</span>
+        </div>` : ''}
+
+        <div class="receipt-data-row">
+          <span class="data-label">Recipient Account Name:</span>
+          <strong class="data-value">${escapeHTML(tx.accountName || '-')}</strong>
+        </div>
+
+        <div class="receipt-data-row">
+          <span class="data-label">Recipient Bank:</span>
+          <strong class="data-value">${escapeHTML(tx.bankName || 'Bank')}</strong>
+        </div>
+
+        <div class="receipt-data-row">
+          <span class="data-label">Recipient Account Number:</span>
+          <span class="data-value mono">${maskedAcc}</span>
+        </div>
+
+        <div class="receipt-data-row divider-before">
+          <span class="data-label">Amount Withdrawn:</span>
+          <strong class="data-value mono" style="color: var(--accent-emerald); font-size: 0.95rem;">${formatNaira(amount)}</strong>
+        </div>
+
+        <div class="receipt-data-row">
+          <span class="data-label">Withdrawal Fee:</span>
+          <span class="data-value mono">${formatNaira(fee)}</span>
+        </div>
+
+        ${stampDuty > 0 ? `
+        <div class="receipt-data-row">
+          <span class="data-label">Statutory Stamp Duty:</span>
+          <span class="data-value mono">${formatNaira(stampDuty)}</span>
+        </div>` : ''}
+
+        <div class="receipt-data-row total-highlight">
+          <span class="data-label" style="font-weight: 700; color: #FFF;">Total Amount Deducted:</span>
+          <strong class="data-value mono" style="font-size: 1.05rem; color: #FFF;">
+            ${formatNaira(totalDeducted)}
+          </strong>
+        </div>
+
+        <div class="receipt-data-row divider-before">
+          <span class="data-label">Description / Narration:</span>
+          <span class="data-value">${narration}</span>
+        </div>
+
+        <div class="receipt-data-row">
+          <span class="data-label">Transaction Date & Time:</span>
+          <span class="data-value">${formattedDateTime}</span>
+        </div>
+      </div>
+
+      <!-- Security Seal -->
+      <div class="receipt-security-seal">
+        <i class="fa-solid fa-shield-halved"></i>
+        <span>Verified STRICTWALLET Main Financial Ledger Record</span>
+      </div>
+    </div>
+  `;
+
+  if (footerEl) {
+    footerEl.innerHTML = `
+      <button type="button" class="btn btn-secondary" onclick="closeMainWalletReceiptModal()">
+        <i class="fa-solid fa-arrow-left"></i> Close
+      </button>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <button type="button" class="btn btn-outline" id="btnShareMainReceipt" onclick="shareCurrentMainReceipt()">
+          <i class="fa-solid fa-share-nodes"></i> Share Receipt
+        </button>
+        <button type="button" class="btn btn-primary" id="btnDownloadMainReceiptPdf" onclick="downloadCurrentMainReceiptPdf()">
+          <i class="fa-solid fa-file-pdf"></i> Download Receipt (PDF)
+        </button>
+      </div>
+    `;
+  }
+
+  openModal('mainWalletWithdrawalReceiptModal');
+}
+
+function showMainWalletWithdrawalPending(tx) {
+  if (!tx) return;
+  State.currentMainReceiptWithdrawal = tx;
+
+  const titleEl = document.getElementById('mainWthReceiptModalTitle');
+  const subtitleEl = document.getElementById('mainWthReceiptModalSubtitle');
+  const bodyEl = document.getElementById('mainWalletWithdrawalReceiptBody');
+  const footerEl = document.getElementById('mainWalletWithdrawalReceiptFooter');
+
+  if (!bodyEl) return;
+
+  if (titleEl) {
+    titleEl.innerHTML = `<i class="fa-solid fa-clock" style="color: var(--status-warning);"></i> Withdrawal Pending`;
+  }
+  if (subtitleEl) {
+    subtitleEl.style.display = 'none';
+  }
+
+  const amount = parseFloat(tx.amount || 0);
+  const maskedAcc = formatMaskedAccount(tx.accountNumber);
+  const formattedDateTime = formatDateTime(tx.createdAt);
+
+  bodyEl.innerHTML = `
+    <!-- Details Card (Single Authoritative Source of Truth) -->
+    <div class="professional-receipt-container">
+      <div class="receipt-brand-row">
+        <div class="receipt-brand-identity">
+          <img src="Image.png" alt="STRICTWALLET" class="receipt-brand-logo" onerror="this.style.display='none'">
+          <div class="receipt-brand-names">
+            <span class="receipt-brand-primary">STRICTWALLET</span>
+            <span class="receipt-brand-tagline">MAIN WALLET WITHDRAWAL</span>
+          </div>
+        </div>
+        <div class="receipt-status-pill pending">
+          <i class="fa-solid fa-clock"></i> PENDING
+        </div>
+      </div>
+
+      <!-- Hero Amount Box -->
+      <div class="receipt-hero-amount-card">
+        <span class="receipt-amount-label">AMOUNT SUBMITTED</span>
+        <div class="receipt-amount-value">${formatNaira(amount)}</div>
+        <div class="receipt-amount-dest">
+          <i class="fa-solid fa-building-columns"></i> ${escapeHTML(tx.bankName || 'Bank')}${maskedAcc ? ` • ${maskedAcc}` : ''}
+        </div>
+      </div>
+
+      <div class="receipt-data-table">
+        <div class="receipt-data-row">
+          <span class="data-label">Transaction Reference:</span>
+          <span class="data-value mono" style="display: inline-flex; align-items: center;">
+            <code style="color: var(--accent-emerald); font-weight: 700; font-size: 0.82rem;">${escapeHTML(tx.id || 'N/A')}</code>
+            <button type="button" class="receipt-copy-btn" onclick="copyReceiptText('${escapeHTML(tx.id || '')}', 'Transaction Reference')" title="Copy Reference">
+              <i class="fa-regular fa-copy"></i>
+            </button>
+          </span>
+        </div>
+        <div class="receipt-data-row">
+          <span class="data-label">Recipient Account Name:</span>
+          <strong class="data-value">${escapeHTML(tx.accountName || '-')}</strong>
+        </div>
+        <div class="receipt-data-row">
+          <span class="data-label">Destination Bank:</span>
+          <strong class="data-value">${escapeHTML(tx.bankName || 'Bank')}</strong>
+        </div>
+        <div class="receipt-data-row">
+          <span class="data-label">Account Number:</span>
+          <span class="data-value mono">${maskedAcc}</span>
+        </div>
+        <div class="receipt-data-row">
+          <span class="data-label">Submission Date & Time:</span>
+          <span class="data-value">${formattedDateTime}</span>
+        </div>
+      </div>
+
+      <div style="background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.25); border-radius: var(--radius-sm); padding: 12px; margin-top: 14px; color: #FCD34D; font-size: 0.82rem; line-height: 1.45;">
+        <i class="fa-solid fa-info-circle"></i> Destination bank settlements usually finalize within minutes. We will update your wallet balance and history once confirmation is received.
+      </div>
+
+      <!-- Security Seal -->
+      <div class="receipt-security-seal">
+        <i class="fa-solid fa-shield-halved"></i>
+        <span>Verified STRICTWALLET Main Financial Ledger Record</span>
+      </div>
+    </div>
+  `;
+
+  if (footerEl) {
+    footerEl.innerHTML = `
+      <button type="button" class="btn btn-secondary" onclick="closeMainWalletReceiptModal()" style="width: 100%;">
+        Close
+      </button>
+    `;
+  }
+
+  openModal('mainWalletWithdrawalReceiptModal');
+}
+
+function showMainWalletWithdrawalFailed(tx, errorMessage) {
+  const titleEl = document.getElementById('mainWthReceiptModalTitle');
+  const subtitleEl = document.getElementById('mainWthReceiptModalSubtitle');
+  const bodyEl = document.getElementById('mainWalletWithdrawalReceiptBody');
+  const footerEl = document.getElementById('mainWalletWithdrawalReceiptFooter');
+
+  if (!bodyEl) return;
+
+  if (titleEl) {
+    titleEl.innerHTML = `<i class="fa-solid fa-circle-xmark" style="color: var(--status-error);"></i> Withdrawal Failed`;
+  }
+  if (subtitleEl) {
+    subtitleEl.style.display = 'none';
+  }
+
+  const amount = parseFloat(tx?.amount || 0);
+  const maskedAcc = formatMaskedAccount(tx?.accountNumber);
+  const formattedDateTime = formatDateTime(tx?.createdAt || new Date());
+
+  bodyEl.innerHTML = `
+    <!-- Details Card (Single Authoritative Source of Truth) -->
+    <div class="professional-receipt-container">
+      <div class="receipt-brand-row">
+        <div class="receipt-brand-identity">
+          <img src="Image.png" alt="STRICTWALLET" class="receipt-brand-logo" onerror="this.style.display='none'">
+          <div class="receipt-brand-names">
+            <span class="receipt-brand-primary">STRICTWALLET</span>
+            <span class="receipt-brand-tagline">MAIN WALLET WITHDRAWAL</span>
+          </div>
+        </div>
+        <div class="receipt-status-pill failed">
+          <i class="fa-solid fa-xmark"></i> FAILED
+        </div>
+      </div>
+
+      ${amount > 0 ? `
+      <!-- Hero Amount Box -->
+      <div class="receipt-hero-amount-card">
+        <span class="receipt-amount-label">ATTEMPTED AMOUNT</span>
+        <div class="receipt-amount-value">${formatNaira(amount)}</div>
+        ${tx?.bankName ? `
+        <div class="receipt-amount-dest">
+          <i class="fa-solid fa-building-columns"></i> ${escapeHTML(tx.bankName)}${maskedAcc ? ` • ${maskedAcc}` : ''}
+        </div>` : ''}
+      </div>` : ''}
+
+      <div class="receipt-data-table">
+        <div class="receipt-data-row">
+          <span class="data-label">Transaction Reference:</span>
+          <span class="data-value mono" style="display: inline-flex; align-items: center;">
+            <code style="color: var(--status-error);">${escapeHTML(tx?.id || 'N/A')}</code>
+            <button type="button" class="receipt-copy-btn" onclick="copyReceiptText('${escapeHTML(tx?.id || '')}', 'Transaction Reference')" title="Copy Reference">
+              <i class="fa-regular fa-copy"></i>
+            </button>
+          </span>
+        </div>
+        ${tx?.accountName ? `
+        <div class="receipt-data-row">
+          <span class="data-label">Recipient Account Name:</span>
+          <strong class="data-value">${escapeHTML(tx.accountName)}</strong>
+        </div>` : ''}
+        ${tx?.bankName ? `
+        <div class="receipt-data-row">
+          <span class="data-label">Destination Bank:</span>
+          <strong class="data-value">${escapeHTML(tx.bankName)}</strong>
+        </div>` : ''}
+        ${tx?.accountNumber ? `
+        <div class="receipt-data-row">
+          <span class="data-label">Account Number:</span>
+          <span class="data-value mono">${maskedAcc}</span>
+        </div>` : ''}
+        <div class="receipt-data-row">
+          <span class="data-label">Date & Time:</span>
+          <span class="data-value">${formattedDateTime}</span>
+        </div>
+      </div>
+
+      <div style="background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.3); border-radius: var(--radius-sm); padding: 12px; margin-top: 14px; color: #FCA5A5; font-size: 0.82rem; line-height: 1.45;">
+        <div style="margin-bottom: 4px;"><i class="fa-solid fa-triangle-exclamation"></i> <strong>Failure Reason:</strong> ${escapeHTML(errorMessage || 'Your withdrawal could not be completed at this time.')}</div>
+        <div style="color: var(--accent-emerald); font-size: 0.78rem; margin-top: 4px;"><i class="fa-solid fa-shield-halved"></i> <strong>Safe Reversal:</strong> Your Main Wallet balance has been safely restored in full. No funds were lost.</div>
+      </div>
+
+      <!-- Security Seal -->
+      <div class="receipt-security-seal">
+        <i class="fa-solid fa-shield-halved"></i>
+        <span>Verified STRICTWALLET Main Financial Ledger Record</span>
+      </div>
+    </div>
+  `;
+
+  if (footerEl) {
+    footerEl.innerHTML = `
+      <button type="button" class="btn btn-secondary" onclick="closeMainWalletReceiptModal()" style="width: 100%;">
+        Close
+      </button>
+    `;
+  }
+
+  openModal('mainWalletWithdrawalReceiptModal');
+}
+
+function downloadCurrentMainReceiptPdf() {
+  if (!State.currentMainReceiptWithdrawal) {
+    showToast('No receipt selected for download.', 'warning');
+    return;
+  }
+  downloadMainWalletWithdrawalReceiptPdf(State.currentMainReceiptWithdrawal);
+}
+
+function downloadMainWalletWithdrawalReceiptPdf(tx) {
+  if (!tx) return;
+
+  const { jsPDF } = window.jspdf || {};
+  if (!jsPDF) {
+    showToast('PDF generation engine not available. Opening printable view...', 'info');
+    window.print();
+    return;
+  }
+
+  const btn = document.getElementById('btnDownloadMainReceiptPdf');
+  const origText = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Generating PDF...`;
+  }
+
+  try {
+    const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+    const pageW = doc.internal.pageSize.getWidth();
+    const margin = 16;
+    const contentW = pageW - margin * 2;
+
+    // Header Navy Bar
+    doc.setFillColor(13, 21, 45); // #0D152D
+    doc.rect(0, 0, pageW, 36, 'F');
+
+    // Emerald Top Stripe
+    doc.setFillColor(0, 208, 156); // #00D09C
+    doc.rect(0, 0, pageW, 4, 'F');
+
+    // STRICTWALLET Title
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(18);
+    doc.setTextColor(255, 255, 255);
+    doc.text('STRICTWALLET', margin, 20);
+
+    doc.setFontSize(8.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(0, 208, 156);
+    doc.text('DIGITAL WALLET & FINTECH SERVICES', margin, 27);
+
+    // Document Title
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(13);
+    doc.setTextColor(15, 23, 42);
+    doc.text('MAIN WALLET WITHDRAWAL TRANSACTION RECEIPT', margin, 46);
+
+    // Status Banner
+    doc.setFillColor(236, 253, 245);
+    doc.setDrawColor(167, 243, 208);
+    doc.setLineWidth(0.4);
+    doc.roundedRect(margin, 52, contentW, 13, 2, 2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(9.5);
+    doc.setTextColor(5, 150, 105);
+    doc.text('STATUS: SUCCESSFUL (FUNDS DISBURSED)', pageW / 2, 60.5, { align: 'center' });
+
+    // Amount Box
+    doc.setFillColor(248, 250, 252);
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.3);
+    doc.roundedRect(margin, 70, contentW, 25, 2, 2, 'FD');
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text('AMOUNT WITHDRAWN (PRINCIPAL SENT TO BANK)', pageW / 2, 78, { align: 'center' });
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(17);
+    doc.setTextColor(15, 23, 42);
+    const amountVal = parseFloat(tx.amount || 0);
+    const netAmountStr = `NGN ${amountVal.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    doc.text(netAmountStr, pageW / 2, 88, { align: 'center' });
+
+    // Details Rows
+    const startY = 104;
+    const fee = parseFloat(tx.charge || 20.00);
+    const stampDuty = parseFloat(tx.stampDuty || 0);
+    const gross = parseFloat(tx.totalDeducted || (amountVal + fee + stampDuty));
+    const maskedAcc = formatMaskedAccount(tx.accountNumber);
+    const txDate = tx.createdAt ? new Date(tx.createdAt) : new Date();
+    const dateStr = txDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+    const timeStr = txDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+
+    const rows = [
+      ['Transaction Reference', tx.id || 'N/A'],
+      ['Provider Reference', tx.providerReference || 'Completed'],
+      ['Transaction Type', 'Main Wallet Bank Withdrawal'],
+      ['Recipient Account Name', tx.accountName || 'N/A'],
+      ['Destination Bank', tx.bankName || 'N/A'],
+      ['Destination Account Number', maskedAcc],
+      ['Amount Withdrawn', `NGN ${amountVal.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`],
+      ['Bank Withdrawal Charge', `NGN ${fee.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`],
+      ...(stampDuty > 0 ? [['Statutory Stamp Duty', `NGN ${stampDuty.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`]] : []),
+      ['Total Amount Deducted', `NGN ${gross.toLocaleString('en-NG', { minimumFractionDigits: 2 })}`],
+      ['Description / Narration', tx.narration || tx.description || 'Main wallet withdrawal'],
+      ['Date & Time', `${dateStr}, ${timeStr}`],
+      ['Transfer Status', 'SUCCESSFUL']
+    ];
+
+    let curY = startY;
+    rows.forEach(([label, val], idx) => {
+      if (idx % 2 === 0) {
+        doc.setFillColor(250, 250, 250);
+        doc.rect(margin, curY - 4.5, contentW, 7.5, 'F');
+      }
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(8.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(label, margin + 3, curY);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.5);
+      doc.setTextColor(15, 23, 42);
+      const splitVal = doc.splitTextToSize(val.toString(), 95);
+      doc.text(splitVal[0], pageW - margin - 3, curY, { align: 'right' });
+
+      curY += 8;
+    });
+
+    // Footer
+    doc.setDrawColor(226, 232, 240);
+    doc.setLineWidth(0.4);
+    doc.line(margin, 266, pageW - margin, 266);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.5);
+    doc.setTextColor(100, 116, 139);
+    doc.text(`Official STRICTWALLET Transaction Receipt • Generated on ${new Date().toLocaleString()}`, margin, 273);
+    doc.text('This is an authentic transaction receipt from the STRICTWALLET financial ledger.', margin, 278);
+
+    doc.save(`STRICTWALLET_Receipt_${tx.id || 'Withdrawal'}.pdf`);
+    showToast('Withdrawal receipt PDF downloaded successfully!', 'success');
+  } catch (pdfErr) {
+    console.error('Receipt PDF Generation Error:', pdfErr);
+    showToast('Failed to generate PDF receipt. Opening print view...', 'error');
+    window.print();
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origText || `<i class="fa-solid fa-file-pdf"></i> Download Receipt (PDF)`;
+    }
+  }
+}
+
+async function shareCurrentMainReceipt() {
+  const tx = State.currentMainReceiptWithdrawal;
+  if (!tx) {
+    showToast('No receipt selected to share.', 'warning');
+    return;
+  }
+
+  const amountVal = parseFloat(tx.amount || 0);
+  const fee = parseFloat(tx.charge || 20.00);
+  const stampDuty = parseFloat(tx.stampDuty || 0);
+  const gross = parseFloat(tx.totalDeducted || (amountVal + fee + stampDuty));
+  const maskedAcc = formatMaskedAccount(tx.accountNumber);
+  const txDate = tx.createdAt ? new Date(tx.createdAt) : new Date();
+  const dateStr = txDate.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' });
+  const timeStr = txDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+
+  const shareText = 
+`━━━━━━━━━━━━━━━━━━━━━━━━━
+STRICTWALLET WITHDRAWAL RECEIPT
+━━━━━━━━━━━━━━━━━━━━━━━━━
+Status: SUCCESSFUL
+Reference: ${tx.id}
+Amount Withdrawn: ₦${amountVal.toLocaleString('en-NG', { minimumFractionDigits: 2 })}
+Withdrawal Fee: ₦${fee.toLocaleString('en-NG', { minimumFractionDigits: 2 })}
+${stampDuty > 0 ? `Stamp Duty: ₦${stampDuty.toLocaleString('en-NG', { minimumFractionDigits: 2 })}\n` : ''}Total Deducted: ₦${gross.toLocaleString('en-NG', { minimumFractionDigits: 2 })}
+Destination Bank: ${tx.bankName || 'Bank'}
+Account Name: ${tx.accountName || 'N/A'}
+Account Number: ${maskedAcc}
+Narration: ${tx.narration || tx.description || 'Main wallet withdrawal'}
+Date & Time: ${dateStr}, ${timeStr}
+━━━━━━━━━━━━━━━━━━━━━━━━━
+Verified STRICTWALLET Financial Record`;
+
+  if (navigator.share) {
+    try {
+      await navigator.share({
+        title: 'STRICTWALLET Withdrawal Receipt',
+        text: shareText
+      });
+      showToast('Receipt shared successfully!', 'success');
+      return;
+    } catch (shareErr) {
+      if (shareErr.name === 'AbortError') return;
+    }
+  }
+
+  // Fallback to Clipboard copy
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(shareText);
+      showToast('Receipt details copied to clipboard! You can paste and share it anywhere.', 'success');
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = shareText;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast('Receipt details copied to clipboard!', 'success');
+    }
+  } catch (clipErr) {
+    showToast('Could not copy receipt details.', 'error');
+  }
+}
+
+function copyReceiptText(text, label = 'Text') {
+  if (!text) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => {
+      showToast(`${label} copied to clipboard!`, 'success');
+    }).catch(() => {
+      showToast(`Failed to copy ${label}.`, 'error');
+    });
+  } else {
+    showToast(`${label}: ${text}`, 'info');
+  }
+}
+
+function closeMainWalletReceiptModal() {
+  closeModal('mainWalletWithdrawalReceiptModal');
+  State.currentMainReceiptWithdrawal = null;
+  loadWalletOverview();
 }
 
 // -------------------------------------------------------------
@@ -2712,7 +3771,11 @@ async function cancelPendingDeposit(reference) {
     pendingDepositPollTimer = null;
   }
 
-  if (!confirm('Are you sure you want to cancel this pending payment attempt? We will verify with Paystack to make sure no payment was completed before cancelling.')) {
+  const confirmMsg = 'Are you sure you want to cancel this pending payment attempt?\n\n' +
+                     'IMPORTANT: If you already transferred money from your bank, paid via USSD, or entered an OTP, DO NOT cancel. Bank transfers take 1 to 2 minutes to confirm.\n\n' +
+                     'Click OK only if you did NOT complete any payment.';
+
+  if (!confirm(confirmMsg)) {
     // If user decided not to cancel, re-check to resume display
     checkDepositStatusWithModal(reference);
     return;
@@ -2861,10 +3924,26 @@ async function checkDepositStatusWithModal(reference, expectedAmount = null, att
   const thisSessionId = activePaymentSessionId;
   currentPendingRef = reference;
 
+  const getPollInterval = (att) => {
+    if (att <= 6) return 3500;   // Attempts 1-6: 3.5s (~21s)
+    if (att <= 16) return 5000;  // Attempts 7-16: 5.0s (~50s)
+    return 8000;                 // Attempts 17-26: 8.0s (~80s)
+  };
+
+  const getAwaitingDescription = (att) => {
+    if (att <= 3) {
+      return 'Contacting Paystack to verify payment confirmation...';
+    } else if (att <= 12) {
+      return 'Awaiting confirmation from your bank or payment channel. If you paid by bank transfer or USSD, clearance typically takes 1 to 2 minutes.';
+    } else {
+      return 'Still confirming with the banking network... Your transaction is safely tracked. Please keep this screen open.';
+    }
+  };
+
   showPaymentStatusModal({
     status: attempt === 1 ? 'Processing' : 'Pending',
     title: 'Verifying Payment...',
-    description: 'Please wait while STRICTWALLET safely confirms your transaction with Paystack.',
+    description: getAwaitingDescription(attempt),
     amount: expectedAmount,
     reference: reference,
     allowRetry: false,
@@ -2906,10 +3985,10 @@ async function checkDepositStatusWithModal(reference, expectedAmount = null, att
         showPaymentStatusModal({
           status: 'Cancelled',
           title: 'Payment Attempt Cancelled',
-          description: data.message || 'This payment attempt was cancelled. No funds were debited.',
+          description: data.message || 'This payment attempt was cancelled. If you already sent funds, Paystack will confirm the transfer and your wallet will be credited automatically.',
           amount: amt,
           reference: reference,
-          allowRetry: false,
+          allowRetry: true,
           allowCancel: false
         });
         if (typeof loadAllTransactions === 'function') loadAllTransactions();
@@ -2924,50 +4003,31 @@ async function checkDepositStatusWithModal(reference, expectedAmount = null, att
           description: data.message || 'Payment could not be completed by your bank at this time.',
           amount: amt,
           reference: reference,
-          allowRetry: false,
+          allowRetry: true,
           allowCancel: false
         });
         if (typeof loadAllTransactions === 'function') loadAllTransactions();
         return;
       }
 
-      if (status === 'Processing') {
-        renderActivePendingBanner({ amount: amt, id: reference, providerReference: reference, status: 'Processing' });
-        if (attempt < 6) {
+      // In-flight states: 'Processing' or 'Pending'
+      if (status === 'Processing' || status === 'Pending') {
+        renderActivePendingBanner({ amount: amt, id: reference, providerReference: reference, status });
+        const maxAttempts = 26; // ~2.5 minutes of continuous intelligent polling
+        if (attempt < maxAttempts) {
+          const delay = getPollInterval(attempt);
           pendingDepositPollTimer = setTimeout(() => {
             if (thisSessionId === activePaymentSessionId && currentPendingRef === reference) {
               checkDepositStatusWithModal(reference, amt, attempt + 1);
             }
-          }, 3500);
+          }, delay);
           return;
         } else {
-          showPaymentStatusModal({
-            status: 'Processing',
-            title: 'Payment Processing',
-            description: 'Your payment was received and is currently being confirmed by the banking network. Your wallet will be credited automatically once confirmed. You do not need to pay again.',
-            amount: amt,
-            reference: reference,
-            allowRetry: true,
-            allowCancel: true
-          });
-          return;
-        }
-      }
-
-      if (status === 'Pending') {
-        renderActivePendingBanner({ amount: amt, id: reference, providerReference: reference, status: 'Pending' });
-        if (attempt < 5) {
-          pendingDepositPollTimer = setTimeout(() => {
-            if (thisSessionId === activePaymentSessionId && currentPendingRef === reference) {
-              checkDepositStatusWithModal(reference, amt, attempt + 1);
-            }
-          }, 4000);
-          return;
-        } else {
+          // Reached max automated polling window - transition to restful pending state
           showPaymentStatusModal({
             status: 'Pending',
-            title: 'Payment Pending',
-            description: 'If you completed the bank transfer or USSD payment, please allow a moment for bank network settlement. You do not need to pay again.',
+            title: 'Payment Awaiting Bank Settlement',
+            description: 'Your payment was received and is undergoing interbank settlement. Your wallet will automatically be credited once Paystack confirms receipt. You do not need to pay again.',
             amount: amt,
             reference: reference,
             allowRetry: true,
@@ -2978,10 +4038,19 @@ async function checkDepositStatusWithModal(reference, expectedAmount = null, att
       }
     } else {
       if (thisSessionId !== activePaymentSessionId || currentPendingRef !== reference) return;
+      // If server returned non-ok (transient delay/network), retry automatically up to attempt 20
+      if (attempt < 20) {
+        pendingDepositPollTimer = setTimeout(() => {
+          if (thisSessionId === activePaymentSessionId && currentPendingRef === reference) {
+            checkDepositStatusWithModal(reference, expectedAmount, attempt + 1);
+          }
+        }, 5000);
+        return;
+      }
       showPaymentStatusModal({
         status: 'Pending',
-        title: 'Payment Pending',
-        description: 'Unable to reach the payment verification server. You can check again or cancel the attempt.',
+        title: 'Payment In Progress',
+        description: 'Unable to reach the payment verification server temporarily. Your payment is safely tracked and will be reconciled automatically.',
         amount: expectedAmount,
         reference: reference,
         allowRetry: true,
@@ -2991,9 +4060,18 @@ async function checkDepositStatusWithModal(reference, expectedAmount = null, att
   } catch (err) {
     if (thisSessionId !== activePaymentSessionId || currentPendingRef !== reference) return;
     console.warn('[Payment Check Error]:', err);
+    // On network failure, retry automatically up to attempt 20
+    if (attempt < 20) {
+      pendingDepositPollTimer = setTimeout(() => {
+        if (thisSessionId === activePaymentSessionId && currentPendingRef === reference) {
+          checkDepositStatusWithModal(reference, expectedAmount, attempt + 1);
+        }
+      }, 5000);
+      return;
+    }
     showPaymentStatusModal({
       status: 'Pending',
-      title: 'Payment Pending',
+      title: 'Payment In Progress',
       description: 'Temporary network connection issue. Your payment will be reconciled automatically once connection stabilizes.',
       amount: expectedAmount,
       reference: reference,
@@ -3118,22 +4196,38 @@ document.getElementById('fundWalletForm')?.addEventListener('submit', async (e) 
     closeModal('fundWalletModal');
     document.getElementById('fundWalletForm').reset();
 
-    const handler = PaystackPop.setup({
-      key: data.publicKey,
-      email: State.user.email,
-      amount: Math.round(amount * 100), // kobo
-      reference: data.reference,
-      currency: 'NGN',
-      callback: function(response) {
-        checkDepositStatusWithModal(response.reference || data.reference, amount);
-      },
-      onClose: function() {
-        // When popup closes, check if payment actually completed (e.g. transfer completed externally)
-        checkDepositStatusWithModal(data.reference, amount);
+    let popupOpened = false;
+    if (typeof PaystackPop !== 'undefined' && typeof PaystackPop.setup === 'function') {
+      try {
+        const handler = PaystackPop.setup({
+          key: data.publicKey,
+          email: State.user.email,
+          amount: Math.round(amount * 100), // kobo
+          reference: data.reference,
+          currency: 'NGN',
+          callback: function(response) {
+            checkDepositStatusWithModal(response.reference || data.reference, amount);
+          },
+          onClose: function() {
+            // When popup closes, check if payment actually completed (e.g. transfer completed externally)
+            checkDepositStatusWithModal(data.reference, amount);
+          }
+        });
+        handler.openIframe();
+        popupOpened = true;
+      } catch (popErr) {
+        console.warn('PaystackPop inline setup failed, attempting fallback redirect:', popErr);
       }
-    });
+    }
 
-    handler.openIframe();
+    if (!popupOpened) {
+      if (data.authorization_url) {
+        showToast('Redirecting to Paystack secure checkout...', 'info');
+        window.location.href = data.authorization_url;
+      } else {
+        throw new Error('Unable to initialize Paystack checkout. Please check internet connection or disable ad-blockers.');
+      }
+    }
   } catch (err) {
     showToast(err.message, 'error');
   } finally {
@@ -5784,4 +6878,927 @@ function scrollToCreatorTransactions() {
     }
   }, 150);
 }
+
+// =============================================================
+// CRYPTOCURRENCY TO NAIRA CONVERSION MODULE (ZIIROPAY PRODUCTION API)
+// =============================================================
+
+/**
+ * Loads available coins, customer rates, exchange rate, user addresses, and history
+ * @param {boolean} forceRefresh 
+ */
+async function loadCryptoDepositPage(forceRefresh = false) {
+  const alertBanner = document.getElementById('cryptoAlertBanner');
+  if (alertBanner) alertBanner.style.display = 'none';
+
+  try {
+    // 1. Fetch available coins, configured customer rates, and USD/NGN fee rate
+    const { ok, data } = await authFetch('/wallet/crypto/coins');
+    if (!ok || !data?.success) {
+      if (alertBanner) {
+        alertBanner.innerHTML = `
+          <div style="background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: var(--radius-sm); padding: 14px 16px; color: #fca5a5; font-size: 0.88rem; display: flex; align-items: flex-start; gap: 10px;">
+            <i class="fa-solid fa-triangle-exclamation" style="font-size: 1.1rem; color: #ef4444; margin-top: 2px;"></i>
+            <div>
+              <strong style="color: #fff;">Ziiropay API Notice:</strong> ${escapeHTML(data?.message || 'Unable to load cryptocurrency provider data. Please check connection.')}
+            </div>
+          </div>
+        `;
+        alertBanner.style.display = 'block';
+      }
+      return;
+    }
+
+    State.cryptoCoins = Array.isArray(data.coins) ? data.coins : [];
+    State.cryptoRates = data.customerRates || {};
+    State.cryptoUsdNgnRate = Number(data.usdNgnRate) || 1500;
+    State.cryptoFixedFeeUsd = Number(data.fixedFeeUsd) || 1;
+
+    // Display provider rate notice if present
+    if (data.rateLimitationNotice && alertBanner) {
+      alertBanner.innerHTML = `
+        <div style="background: rgba(56, 189, 248, 0.08); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: var(--radius-sm); padding: 12px 14px; color: #93c5fd; font-size: 0.82rem; display: flex; align-items: center; gap: 10px;">
+          <i class="fa-solid fa-circle-info" style="color: var(--accent-blue-light);"></i>
+          <span>${escapeHTML(data.rateLimitationNotice)}</span>
+        </div>
+      `;
+      alertBanner.style.display = 'block';
+    }
+
+    // 2. Populate Coin Select dropdown
+    const coinSelect = document.getElementById('cryptoCoinSelect');
+    if (coinSelect) {
+      const prevCoin = coinSelect.value;
+      coinSelect.innerHTML = '';
+      if (State.cryptoCoins.length === 0) {
+        coinSelect.innerHTML = '<option value="">No coins available from provider</option>';
+      } else {
+        State.cryptoCoins.forEach(coin => {
+          const opt = document.createElement('option');
+          opt.value = coin.token;
+          opt.textContent = `${coin.token} (${coin.name || coin.token})`;
+          coinSelect.appendChild(opt);
+        });
+        if (prevCoin && State.cryptoCoins.some(c => c.token === prevCoin)) {
+          coinSelect.value = prevCoin;
+        } else {
+          coinSelect.selectedIndex = 0;
+        }
+      }
+    }
+
+    // 3. Fetch user's existing saved deposit addresses from Ziiropay
+    const addrRes = await authFetch('/wallet/crypto/user-addresses');
+    if (addrRes.ok && addrRes.data?.success && addrRes.data.addresses) {
+      if (!State.userCryptoAddresses || Array.isArray(State.userCryptoAddresses)) {
+        State.userCryptoAddresses = {};
+      }
+      if (Array.isArray(addrRes.data.addresses)) {
+        addrRes.data.addresses.forEach(a => {
+          if (a && a.token && a.chain) {
+            const k = `${a.token}_${a.chain}`.toLowerCase();
+            State.userCryptoAddresses[k] = a;
+          }
+        });
+      } else if (typeof addrRes.data.addresses === 'object') {
+        Object.assign(State.userCryptoAddresses, addrRes.data.addresses);
+      }
+    }
+
+    // 4. Trigger coin selection change to update chains and rates
+    onCryptoCoinChange();
+
+    // 5. Load conversion history table
+    loadUserCryptoHistory();
+
+    if (forceRefresh) {
+      showToast('Cryptocurrency rates and history refreshed.', 'success');
+    }
+  } catch (err) {
+    console.error('loadCryptoDepositPage error:', err);
+    if (alertBanner) {
+      alertBanner.innerHTML = `
+        <div style="background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: var(--radius-sm); padding: 12px 16px; color: #fca5a5; font-size: 0.88rem;">
+          <i class="fa-solid fa-triangle-exclamation"></i> Error communicating with server: ${escapeHTML(err.message)}
+        </div>
+      `;
+      alertBanner.style.display = 'block';
+    }
+  }
+}
+
+/**
+ * Handle cryptocurrency token change
+ */
+function onCryptoCoinChange() {
+  const coinSelect = document.getElementById('cryptoCoinSelect');
+  const chainSelect = document.getElementById('cryptoChainSelect');
+  const tokenBadge = document.getElementById('cryptoCalcTokenBadge');
+  const instructionToken = document.getElementById('instructionToken');
+
+  if (!coinSelect || !chainSelect) return;
+
+  const selectedToken = coinSelect.value;
+  if (tokenBadge) tokenBadge.innerText = selectedToken || 'CRYPTO';
+  if (instructionToken) instructionToken.innerText = selectedToken || 'CRYPTO';
+
+  const coinObj = State.cryptoCoins.find(c => c.token === selectedToken);
+  chainSelect.innerHTML = '';
+
+  if (!coinObj || !Array.isArray(coinObj.chains) || coinObj.chains.length === 0) {
+    chainSelect.innerHTML = '<option value="">No chains available</option>';
+  } else {
+    coinObj.chains.forEach(chain => {
+      const opt = document.createElement('option');
+      opt.value = chain;
+      opt.textContent = chain;
+      chainSelect.appendChild(opt);
+    });
+    chainSelect.selectedIndex = 0;
+  }
+
+  onCryptoChainChange();
+}
+
+/**
+ * Handle blockchain network change
+ */
+function onCryptoChainChange() {
+  const coinSelect = document.getElementById('cryptoCoinSelect');
+  const chainSelect = document.getElementById('cryptoChainSelect');
+  const rateDisplay = document.getElementById('cryptoRateDisplay');
+  const feeDisplay = document.getElementById('cryptoFeeDisplay');
+  const instructionChain = document.getElementById('instructionChain');
+
+  const selectedToken = coinSelect?.value || 'USDT';
+  const selectedChain = chainSelect?.value || '';
+
+  if (instructionChain) instructionChain.innerText = selectedChain || 'Blockchain';
+
+  // Current rate for this token
+  const rate = State.cryptoRates[selectedToken] || 0;
+  if (rateDisplay) {
+    rateDisplay.innerText = rate > 0 ? `₦${Number(rate).toLocaleString()} / ${selectedToken}` : 'Rate unconfigured';
+  }
+
+  // Fixed fee display
+  const feeNaira = (State.cryptoFixedFeeUsd || 1) * (State.cryptoUsdNgnRate || 1500);
+  if (feeDisplay) {
+    feeDisplay.innerText = `$${(State.cryptoFixedFeeUsd || 1).toFixed(2)} (₦${feeNaira.toLocaleString()})`;
+  }
+
+  // Update calculator
+  calculateCryptoConversionEstimate();
+
+  // Check if an address has already been generated for this token + chain
+  const key = `${selectedToken}_${selectedChain}`.toLowerCase();
+  let existing = null;
+  if (State.userCryptoAddresses) {
+    if (Array.isArray(State.userCryptoAddresses)) {
+      existing = State.userCryptoAddresses.find(a =>
+        a && a.token && a.chain &&
+        a.token.toLowerCase() === selectedToken.toLowerCase() &&
+        a.chain.toLowerCase() === selectedChain.toLowerCase()
+      );
+    } else {
+      existing = State.userCryptoAddresses[key] || null;
+    }
+  }
+
+  if (existing && existing.address) {
+    displayActiveCryptoAddress(existing);
+  } else {
+    showCryptoAddressPlaceholder();
+  }
+}
+
+/**
+ * Real-time conversion estimate calculator
+ */
+function calculateCryptoConversionEstimate() {
+  const amountInput = document.getElementById('cryptoAmountInput');
+  const grossEl = document.getElementById('calcGrossNaira');
+  const feeEl = document.getElementById('calcFeeNaira');
+  const netEl = document.getElementById('calcNetNaira');
+  const coinSelect = document.getElementById('cryptoCoinSelect');
+
+  const selectedToken = coinSelect?.value || 'USDT';
+  const rate = Number(State.cryptoRates[selectedToken]) || 0;
+  const usdNgn = Number(State.cryptoUsdNgnRate) || 1500;
+  const feeUsd = Number(State.cryptoFixedFeeUsd) || 1;
+  const feeNaira = feeUsd * usdNgn;
+
+  if (feeEl) {
+    feeEl.innerText = `-₦${feeNaira.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ($${feeUsd.toFixed(2)})`;
+  }
+
+  const rawAmount = parseFloat(amountInput?.value || 0);
+  if (isNaN(rawAmount) || rawAmount <= 0) {
+    if (grossEl) grossEl.innerText = '₦0.00';
+    if (netEl) netEl.innerText = '₦0.00';
+    return;
+  }
+
+  const grossNaira = rawAmount * rate;
+  const netNaira = Math.max(0, grossNaira - feeNaira);
+
+  if (grossEl) grossEl.innerText = `₦${grossNaira.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  if (netEl) netEl.innerText = `₦${netNaira.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/**
+ * Display active genuine deposit address card
+ */
+function displayActiveCryptoAddress(data) {
+  const addrData = (data && data.data && data.data.address) ? data.data : (data || {});
+  const placeholder = document.getElementById('cryptoAddressPlaceholder');
+  const activeBox = document.getElementById('cryptoAddressActive');
+  const addressText = document.getElementById('activeDepositAddressText');
+  const tokenBadge = document.getElementById('activeTokenBadge');
+  const chainBadge = document.getElementById('activeChainBadge');
+  const memoWrap = document.getElementById('cryptoMemoWrap');
+  const memoText = document.getElementById('cryptoMemoText');
+  const qrContainer = document.getElementById('cryptoQrCodeContainer');
+
+  if (placeholder) placeholder.style.display = 'none';
+  if (activeBox) activeBox.style.display = 'block';
+
+  if (addressText) addressText.innerText = addrData.address || '';
+  if (tokenBadge) tokenBadge.innerText = addrData.token || '';
+  if (chainBadge) chainBadge.innerText = addrData.chain || '';
+
+  if (addrData.memo) {
+    if (memoWrap) memoWrap.style.display = 'block';
+    if (memoText) memoText.innerText = addrData.memo;
+  } else {
+    if (memoWrap) memoWrap.style.display = 'none';
+  }
+
+  // Render QR Code
+  if (qrContainer && addrData.address) {
+    renderCryptoQRCode(qrContainer, addrData.address);
+  }
+
+  // Set beacon state
+  updateCryptoStatusBeacon(addrData.status || 'awaiting');
+
+  State.activeCryptoDeposit = addrData;
+}
+
+/**
+ * Show placeholder when no address generated yet for selected token+chain
+ */
+function showCryptoAddressPlaceholder() {
+  const placeholder = document.getElementById('cryptoAddressPlaceholder');
+  const activeBox = document.getElementById('cryptoAddressActive');
+  if (placeholder) placeholder.style.display = 'flex';
+  if (activeBox) activeBox.style.display = 'none';
+  State.activeCryptoDeposit = null;
+  if (State.cryptoPollInterval) {
+    clearInterval(State.cryptoPollInterval);
+    State.cryptoPollInterval = null;
+  }
+}
+
+/**
+ * Render QR Code safely with fallbacks
+ */
+async function renderCryptoQRCode(container, text) {
+  if (!container || !text) return;
+  container.innerHTML = '';
+
+  try {
+    if (window.QRCode && typeof window.QRCode.toDataURL === 'function') {
+      const dataUrl = await window.QRCode.toDataURL(text, {
+        width: 160,
+        margin: 1,
+        color: { dark: '#060B19', light: '#FFFFFF' }
+      });
+      const img = document.createElement('img');
+      img.src = dataUrl;
+      img.alt = 'Crypto Deposit QR Code';
+      img.style.maxWidth = '100%';
+      img.style.borderRadius = '8px';
+      container.appendChild(img);
+      return;
+    }
+
+    if (typeof QRCode === 'function') {
+      new QRCode(container, {
+        text: text,
+        width: 160,
+        height: 160,
+        colorDark: '#060B19',
+        colorLight: '#FFFFFF',
+        correctLevel: QRCode.CorrectLevel.H
+      });
+      return;
+    }
+
+    // Direct fallback using reliable SVG qr generator service
+    const img = document.createElement('img');
+    img.src = `https://api.qrserver.com/v1/create-qr-code/?size=160x160&data=${encodeURIComponent(text)}`;
+    img.alt = 'Crypto Deposit QR Code';
+    img.style.maxWidth = '100%';
+    img.style.borderRadius = '8px';
+    container.appendChild(img);
+  } catch (err) {
+    console.warn('QR Code generation notice:', err);
+    container.innerHTML = `<div style="font-size: 0.75rem; color: var(--text-muted); padding: 20px;">QR preview unavailable</div>`;
+  }
+}
+
+/**
+ * Update the status beacon styling and label
+ */
+function updateCryptoStatusBeacon(status) {
+  const beacon = document.getElementById('cryptoStatusBeacon');
+  const beaconText = document.getElementById('cryptoStatusBeaconText');
+  if (!beacon || !beaconText) return;
+
+  beacon.className = 'crypto-status-beacon';
+
+  const s = String(status || '').toLowerCase();
+  if (s === 'successful' || s === 'completed') {
+    beacon.classList.add('successful');
+    beaconText.innerText = 'Deposit Confirmed & Credited';
+  } else if (s === 'detected' || s === 'received') {
+    beacon.classList.add('detected');
+    beaconText.innerText = 'Deposit Detected on Blockchain';
+  } else if (s === 'confirming') {
+    beacon.classList.add('confirming');
+    beaconText.innerText = 'Confirming Blocks...';
+  } else if (s === 'processing' || s === 'converting') {
+    beacon.classList.add('processing');
+    beaconText.innerText = 'Processing Conversion to Naira';
+  } else if (s === 'failed' || s === 'rejected') {
+    beacon.classList.add('failed');
+    beaconText.innerText = 'Deposit Failed';
+  } else {
+    beacon.classList.add('awaiting');
+    beaconText.innerText = 'Awaiting Deposit';
+  }
+}
+
+/**
+ * Generate genuine deposit address via live Ziiropay API
+ */
+async function generateZiiropayCryptoAddress() {
+  const coinSelect = document.getElementById('cryptoCoinSelect');
+  const chainSelect = document.getElementById('cryptoChainSelect');
+  const btn = document.getElementById('btnGenerateCryptoAddress');
+  const alertBanner = document.getElementById('cryptoAlertBanner');
+
+  if (alertBanner) alertBanner.style.display = 'none';
+
+  const token = coinSelect?.value;
+  const chain = chainSelect?.value;
+
+  if (!token || !chain) {
+    showToast('Please select both a cryptocurrency token and blockchain network.', 'warning');
+    return;
+  }
+
+  const origBtnContent = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Contacting Ziiropay API...`;
+  }
+
+  try {
+    const { ok, data } = await authFetch('/wallet/crypto/generate-address', {
+      method: 'POST',
+      body: JSON.stringify({ token, chain })
+    });
+
+    const addrData = (data && data.data && data.data.address) ? data.data : (data || {});
+
+    if (!ok || !data?.success || !addrData?.address) {
+      const errMsg = data?.message || 'Ziiropay address generation failed. Please try again.';
+      if (alertBanner) {
+        alertBanner.innerHTML = `
+          <div style="background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: var(--radius-sm); padding: 12px 16px; color: #fca5a5; font-size: 0.88rem; display: flex; align-items: center; gap: 10px;">
+            <i class="fa-solid fa-circle-exclamation" style="color: #ef4444;"></i>
+            <span><strong>Address Generation Error:</strong> ${escapeHTML(errMsg)}</span>
+          </div>
+        `;
+        alertBanner.style.display = 'block';
+      }
+      showToast(errMsg, 'error');
+      return;
+    }
+
+    // Save in local state
+    const key = `${token}_${chain}`.toLowerCase();
+    if (!State.userCryptoAddresses || Array.isArray(State.userCryptoAddresses)) State.userCryptoAddresses = {};
+    State.userCryptoAddresses[key] = addrData;
+
+    // Display active address card
+    displayActiveCryptoAddress(addrData);
+    showToast(data.message || 'Genuine deposit address generated directly through Ziiropay!', 'success');
+
+    // Start auto polling for this address/reference
+    startCryptoStatusPolling(addrData.reference || addrData.address, addrData.address);
+  } catch (err) {
+    console.error('generateZiiropayCryptoAddress error:', err);
+    showToast(`API communication error: ${err.message}`, 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origBtnContent;
+    }
+  }
+}
+
+/**
+ * Copy genuine deposit address to clipboard
+ */
+function copyCryptoAddress() {
+  const addressText = document.getElementById('activeDepositAddressText')?.innerText?.trim();
+  if (!addressText || addressText.startsWith('---')) {
+    showToast('No active address to copy.', 'warning');
+    return;
+  }
+
+  const icon = document.getElementById('copyCryptoIcon');
+  const label = document.getElementById('copyCryptoText');
+
+  navigator.clipboard.writeText(addressText).then(() => {
+    if (icon) icon.className = 'fa-solid fa-check';
+    if (label) label.innerText = 'Copied!';
+    showToast('Deposit address copied to clipboard.', 'success');
+    setTimeout(() => {
+      if (icon) icon.className = 'fa-regular fa-copy';
+      if (label) label.innerText = 'Copy';
+    }, 2500);
+  }).catch(() => {
+    showToast('Could not copy automatically. Please select and copy manually.', 'info');
+  });
+}
+
+/**
+ * Poll or check status for the active deposit
+ */
+async function checkCurrentCryptoStatus() {
+  const active = State.activeCryptoDeposit;
+  if (!active || !active.address) {
+    showToast('Generate a deposit address first to check status.', 'info');
+    return;
+  }
+
+  const btn = document.getElementById('btnCheckCryptoStatus');
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Checking Ziiropay...`;
+  }
+
+  try {
+    const ref = active.reference || active.address;
+    const { ok, data } = await authFetch(`/wallet/crypto/status/${encodeURIComponent(ref)}`);
+    if (ok && data?.success) {
+      updateCryptoStatusBeacon(data.status);
+      if (data.status === 'successful') {
+        showToast(`Deposit confirmed! ₦${Number(data.conversion?.creditedAmount || 0).toLocaleString()} credited to your Main Wallet.`, 'success');
+        loadWalletOverview();
+        loadUserCryptoHistory();
+        if (State.cryptoPollInterval) {
+          clearInterval(State.cryptoPollInterval);
+          State.cryptoPollInterval = null;
+        }
+      } else {
+        showToast(`Current status: ${data.statusLabel || data.status}`, 'info');
+      }
+    } else {
+      showToast(data?.message || 'Deposit not yet detected on the blockchain. Please wait a few moments.', 'info');
+    }
+  } catch (err) {
+    console.warn('Status check warning:', err);
+    showToast('Status check timed out. Will recheck automatically.', 'info');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+}
+
+/**
+ * Auto-polling interval for active deposit
+ */
+function startCryptoStatusPolling(reference, address) {
+  if (State.cryptoPollInterval) {
+    clearInterval(State.cryptoPollInterval);
+  }
+
+  const ref = reference || address;
+  if (!ref) return;
+
+  // Poll every 18 seconds while on crypto view
+  State.cryptoPollInterval = setInterval(async () => {
+    // Only poll if user is actively on viewCryptoDeposit
+    const cryptoSec = document.getElementById('viewCryptoDeposit');
+    if (!cryptoSec || !cryptoSec.classList.contains('active-view')) {
+      clearInterval(State.cryptoPollInterval);
+      State.cryptoPollInterval = null;
+      return;
+    }
+
+    try {
+      const { ok, data } = await authFetch(`/wallet/crypto/status/${encodeURIComponent(ref)}`);
+      if (ok && data?.success) {
+        updateCryptoStatusBeacon(data.status);
+        if (data.status === 'successful') {
+          clearInterval(State.cryptoPollInterval);
+          State.cryptoPollInterval = null;
+          showToast(`Deposit completed! ₦${Number(data.conversion?.creditedAmount || 0).toLocaleString()} credited to your Main Wallet.`, 'success');
+          loadWalletOverview();
+          loadUserCryptoHistory();
+        }
+      }
+    } catch (e) {
+      // Background poll silence
+    }
+  }, 18000);
+}
+
+/**
+ * Load user's crypto conversion history table
+ */
+async function loadUserCryptoHistory() {
+  const tbody = document.getElementById('userCryptoHistoryTableBody');
+  if (!tbody) return;
+
+  try {
+    const { ok, data } = await authFetch('/wallet/crypto/history');
+    if (!ok || !data?.success || !Array.isArray(data.conversions) || data.conversions.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="9" style="text-align: center; padding: 32px 14px; color: var(--text-muted);">
+            <i class="fa-solid fa-receipt" style="font-size: 1.8rem; opacity: 0.35; margin-bottom: 8px; display: block;"></i>
+            No cryptocurrency conversions yet. Generated addresses and incoming deposits will appear here.
+          </td>
+        </tr>
+      `;
+      return;
+    }
+
+    tbody.innerHTML = data.conversions.map(c => {
+      const statusBadge = getCryptoStatusBadgeHTML(c.status);
+      const dateStr = c.createdAt ? new Date(c.createdAt).toLocaleString() : 'N/A';
+      const grossNaira = Number(c.grossNaira || 0);
+      const feeNaira = Number(c.feeNaira || 0);
+      const credited = Number(c.creditedAmount || 0);
+      const amountReceived = c.cryptoAmount != null ? `${c.cryptoAmount} ${escapeHTML(c.token || '')}` : '-';
+
+      return `
+        <tr>
+          <td style="font-size: 0.82rem; color: var(--text-secondary); white-space: nowrap;">${dateStr}</td>
+          <td><strong style="color: #FFF;">${escapeHTML(c.token || '-')}</strong></td>
+          <td><span style="font-size: 0.78rem; background: rgba(56, 189, 248, 0.1); color: var(--accent-blue-light); padding: 3px 8px; border-radius: 4px;">${escapeHTML(c.chain || '-')}</span></td>
+          <td style="font-family: var(--font-mono); font-weight: 700; color: #FFF;">${amountReceived}</td>
+          <td style="font-family: var(--font-mono); font-size: 0.76rem; color: var(--text-muted);" title="${escapeHTML(c.reference || '')}">
+            ${escapeHTML((c.reference || '-').slice(0, 16))}...
+          </td>
+          <td style="font-family: var(--font-mono); color: #FFF;">₦${grossNaira.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+          <td style="font-family: var(--font-mono); color: #f87171;">-₦${feeNaira.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+          <td style="font-family: var(--font-mono); font-weight: 700; color: var(--accent-emerald);">₦${credited.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+          <td>${statusBadge}</td>
+        </tr>
+      `;
+    }).join('');
+  } catch (err) {
+    console.error('loadUserCryptoHistory error:', err);
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="9" style="text-align: center; padding: 20px; color: #f87171;">
+          Failed to load conversion history: ${escapeHTML(err.message)}
+        </td>
+      </tr>
+    `;
+  }
+}
+
+/**
+ * Format badge HTML for crypto conversion status
+ */
+function getCryptoStatusBadgeHTML(status) {
+  const s = String(status || '').toLowerCase();
+  if (s === 'successful' || s === 'completed') {
+    return `<span class="badge" style="background: rgba(0, 208, 156, 0.15); color: var(--accent-emerald); border: 1px solid rgba(0, 208, 156, 0.3);"><i class="fa-solid fa-check"></i> Successful</span>`;
+  }
+  if (s.includes('pending') || s.includes('review') || s.includes('confirmation')) {
+    return `<span class="badge" style="background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3);"><i class="fa-solid fa-clock-rotate-left"></i> Pending Conversion</span>`;
+  }
+  if (s === 'detected' || s === 'received') {
+    return `<span class="badge" style="background: rgba(56, 189, 248, 0.15); color: var(--accent-blue-light); border: 1px solid rgba(56, 189, 248, 0.3);"><i class="fa-solid fa-satellite-dish"></i> Detected</span>`;
+  }
+  if (s === 'confirming') {
+    return `<span class="badge" style="background: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3);"><i class="fa-solid fa-spinner fa-spin"></i> Confirming</span>`;
+  }
+  if (s === 'processing' || s === 'converting') {
+    return `<span class="badge" style="background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.3);"><i class="fa-solid fa-gear fa-spin"></i> Processing</span>`;
+  }
+  if (s === 'failed' || s === 'rejected') {
+    return `<span class="badge" style="background: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3);"><i class="fa-solid fa-xmark"></i> Failed</span>`;
+  }
+  return `<span class="badge" style="background: rgba(148, 163, 184, 0.15); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3);"><i class="fa-regular fa-clock"></i> Awaiting Deposit</span>`;
+}
+
+// -------------------------------------------------------------
+// REFERRAL REWARD & TRACKING SYSTEM CONTROLLERS
+// -------------------------------------------------------------
+let cachedReferralStats = null;
+
+/**
+ * Parse and preserve referral query parameter from URL (?ref=CODE or ?referral=CODE)
+ */
+function checkUrlReferralParam() {
+  try {
+    const urlParams = new URLSearchParams(window.location.search);
+    const refCode = urlParams.get('ref') || urlParams.get('referral');
+    if (refCode) {
+      const cleanRef = refCode.trim().toUpperCase();
+      localStorage.setItem('strictwallet_ref', cleanRef);
+      const refInput = document.getElementById('regReferralCode');
+      if (refInput) {
+        refInput.value = cleanRef;
+      }
+      validateReferralCodeInput(cleanRef);
+      return cleanRef;
+    } else {
+      const savedRef = localStorage.getItem('strictwallet_ref');
+      if (savedRef) {
+        const refInput = document.getElementById('regReferralCode');
+        if (refInput && !refInput.value) {
+          refInput.value = savedRef;
+          validateReferralCodeInput(savedRef);
+        }
+      }
+    }
+  } catch (e) {
+    console.warn('[Referral URL param check warning]:', e.message);
+  }
+  return null;
+}
+
+/**
+ * Validate referral code live as user types in registration form
+ */
+async function validateReferralCodeInput(code) {
+  const statusEl = document.getElementById('refCodeStatusMsg');
+  if (!statusEl) return;
+  const clean = (code || '').trim().toUpperCase();
+  if (!clean || clean.length < 3) {
+    statusEl.innerHTML = '';
+    return;
+  }
+  statusEl.innerHTML = `<span style="color: var(--text-muted);"><i class="fa-solid fa-spinner fa-spin"></i> Checking...</span>`;
+  try {
+    const res = await fetch(`/api/referrals/validate-code/${encodeURIComponent(clean)}`);
+    const data = await res.json();
+    if (res.ok && data.success && data.valid) {
+      statusEl.innerHTML = `<span style="color: #10b981;"><i class="fa-solid fa-circle-check"></i> Valid (Referred by ${escapeHTML(data.referrerName)})</span>`;
+    } else {
+      statusEl.innerHTML = `<span style="color: #ef4444;"><i class="fa-solid fa-circle-xmark"></i> Invalid code</span>`;
+    }
+  } catch (err) {
+    statusEl.innerHTML = '';
+  }
+}
+
+/**
+ * Load User Referral Dashboard Statistics
+ */
+async function loadReferralDashboard(forceRefresh = false) {
+  const bannerEl = document.getElementById('referralStatusBanner');
+  const tableBody = document.getElementById('refFriendsTableBody');
+  
+  if (!forceRefresh && cachedReferralStats) {
+    renderReferralDashboardUI(cachedReferralStats);
+  }
+
+  try {
+    const { ok, data } = await authFetch('/referrals/my-stats');
+    if (!ok || !data.success || !data.stats) {
+      if (bannerEl) {
+        bannerEl.style.display = 'block';
+        bannerEl.className = 'auth-shared-banner';
+        bannerEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> ${escapeHTML(data?.message || 'Could not load referral data. Please try again.')}`;
+      }
+      return;
+    }
+
+    cachedReferralStats = data.stats;
+    renderReferralDashboardUI(data.stats);
+  } catch (err) {
+    console.error('[Referral Dashboard Error]:', err);
+    if (tableBody) {
+      tableBody.innerHTML = `<tr><td colspan="5" style="text-align: center; padding: 24px; color: #f87171;">Failed to load referral stats: ${escapeHTML(err.message)}</td></tr>`;
+    }
+  }
+}
+
+/**
+ * Render Referral Dashboard UI with counters, progress meters, and table
+ */
+function renderReferralDashboardUI(stats) {
+  if (!stats) return;
+
+  // 1. Referral count & Progress
+  const totalInvited = stats.totalInvited || 0;
+  const requiredReferrals = stats.requiredReferrals || 50;
+  const refPercent = Math.min(100, stats.referralProgressPercent || 0);
+  
+  const refCardCount = document.getElementById('refCardTotalInvited');
+  if (refCardCount) refCardCount.innerText = `${totalInvited} / ${requiredReferrals}`;
+  const refBar = document.getElementById('refCountProgressBar');
+  if (refBar) refBar.style.width = `${refPercent}%`;
+  const refPercentEl = document.getElementById('refCountPercentText');
+  if (refPercentEl) refPercentEl.innerText = `${refPercent}%`;
+
+  // 2. Volume & Progress
+  const volume = parseFloat(stats.qualifyingVolume || 0);
+  const requiredVolume = parseFloat(stats.requiredVolume || 50000);
+  const volPercent = Math.min(100, stats.volumeProgressPercent || 0);
+
+  const volCard = document.getElementById('refCardTotalVolume');
+  if (volCard) volCard.innerText = `₦${volume.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const volBar = document.getElementById('refVolumeProgressBar');
+  if (volBar) volBar.style.width = `${volPercent}%`;
+  const volPercentEl = document.getElementById('refVolumePercentText');
+  if (volPercentEl) volPercentEl.innerText = `${volPercent}%`;
+
+  // 3. Campaign Status
+  const statusEl = document.getElementById('refCardStatus');
+  const statusDescEl = document.getElementById('refCardStatusDesc');
+  const bannerEl = document.getElementById('referralStatusBanner');
+
+  if (stats.rewardCredited) {
+    if (statusEl) {
+      statusEl.innerHTML = `<span class="badge" style="background: rgba(16, 185, 129, 0.2); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.4); padding: 4px 10px; border-radius: 6px;"><i class="fa-solid fa-circle-check"></i> ₦5,000 Credited</span>`;
+    }
+    if (statusDescEl) {
+      statusDescEl.innerHTML = `<span style="color: #10b981; font-weight: 600;">₦5,000 reward was successfully credited directly to your wallet balance.</span>`;
+    }
+    if (bannerEl) {
+      bannerEl.style.display = 'block';
+      bannerEl.style.background = 'rgba(16, 185, 129, 0.12)';
+      bannerEl.style.borderColor = 'rgba(16, 185, 129, 0.35)';
+      bannerEl.style.color = '#34d399';
+      bannerEl.innerHTML = `<i class="fa-solid fa-trophy" style="font-size: 1.2rem; margin-right: 8px;"></i> <strong>Congratulations!</strong> You have successfully completed the referral campaign and earned your ₦5,000 cash reward.`;
+    }
+  } else if (stats.isEligible) {
+    if (statusEl) {
+      statusEl.innerHTML = `<span class="badge" style="background: rgba(245, 158, 11, 0.2); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.4); padding: 4px 10px; border-radius: 6px;"><i class="fa-solid fa-clock"></i> Reward Eligible</span>`;
+    }
+    if (statusDescEl) {
+      statusDescEl.innerHTML = `<span style="color: #f59e0b; font-weight: 600;">You met all targets! ₦5,000 reward is being credited to your wallet.</span>`;
+    }
+  } else {
+    if (statusEl) {
+      statusEl.innerHTML = `<span class="badge" style="background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); padding: 4px 10px; border-radius: 6px;">In Progress</span>`;
+    }
+    const neededUsers = Math.max(0, requiredReferrals - totalInvited);
+    const neededVol = Math.max(0, requiredVolume - volume);
+    if (statusDescEl) {
+      statusDescEl.innerText = `Need ${neededUsers} more referral${neededUsers === 1 ? '' : 's'} & ₦${neededVol.toLocaleString()} more qualifying volume.`;
+    }
+    if (bannerEl) {
+      bannerEl.style.display = 'none';
+    }
+  }
+
+  // 4. Total Rewards Earned
+  const rewardsEl = document.getElementById('refCardRewardsEarned');
+  if (rewardsEl) {
+    const earned = parseFloat(stats.totalRewardsEarned || 0);
+    rewardsEl.innerText = `₦${earned.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  }
+
+  const rewardDateBadge = document.getElementById('refRewardDateBadge');
+  if (rewardDateBadge && stats.rewardCreditedAt) {
+    const formattedDate = new Date(stats.rewardCreditedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+    rewardDateBadge.innerHTML = `<span style="color: #10b981;"><i class="fa-solid fa-check"></i> Credited on ${formattedDate}</span>`;
+  }
+
+  // 5. Code & Link
+  const displayCode = document.getElementById('refDisplayCode');
+  if (displayCode) displayCode.innerText = stats.referralCode || 'STW';
+  const displayLink = document.getElementById('refDisplayLink');
+  if (displayLink) displayLink.value = stats.referralLink || `${window.location.origin}/?ref=${stats.referralCode || ''}`;
+
+  // 6. Table & Badge
+  const badge = document.getElementById('refTableCountBadge');
+  if (badge) badge.innerText = `${totalInvited} Friend${totalInvited === 1 ? '' : 's'}`;
+
+  const tbody = document.getElementById('refFriendsTableBody');
+  if (tbody) {
+    const list = stats.detailedReferrals || [];
+    if (list.length === 0) {
+      tbody.innerHTML = `
+        <tr>
+          <td colspan="5" style="text-align: center; padding: 36px 16px; color: var(--text-muted);">
+            <div style="font-size: 2rem; margin-bottom: 8px; opacity: 0.5;"><i class="fa-solid fa-user-group"></i></div>
+            <div style="font-size: 0.95rem; font-weight: 600; color: #FFF; margin-bottom: 4px;">No referrals registered yet</div>
+            <div style="font-size: 0.8rem;">Share your personal referral link or code with friends to start earning your ₦5,000 reward!</div>
+          </td>
+        </tr>
+      `;
+    } else {
+      tbody.innerHTML = list.map(ref => {
+        const joinDate = ref.joinedAt
+          ? new Date(ref.joinedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+          : '-';
+        const userVol = parseFloat(ref.qualifyingVolume || 0);
+        const hasActivity = ref.hasQualifyingActivity;
+        const statusBadge = hasActivity
+          ? `<span class="badge" style="background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.3);"><i class="fa-solid fa-check"></i> Transacted</span>`
+          : `<span class="badge" style="background: rgba(148, 163, 184, 0.15); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3);">Registered</span>`;
+
+        return `
+          <tr>
+            <td>
+              <div style="font-weight: 700; color: #FFF;">${escapeHTML(ref.fullName || 'STRICTWALLET Member')}</div>
+            </td>
+            <td style="font-family: var(--font-mono); font-size: 0.82rem; color: var(--text-muted);">${escapeHTML(ref.phone || '-')}</td>
+            <td style="font-size: 0.82rem; color: var(--text-muted);">${joinDate}</td>
+            <td style="font-family: var(--font-mono); font-weight: 700; color: ${userVol > 0 ? 'var(--accent-emerald)' : 'var(--text-muted)'};">
+              ₦${userVol.toLocaleString('en-NG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </td>
+            <td>${statusBadge}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+  }
+}
+
+/**
+ * 1-Click Copy Referral Code
+ */
+function copyReferralCode() {
+  const codeEl = document.getElementById('refDisplayCode');
+  const code = (codeEl ? codeEl.innerText : '').trim();
+  if (!code || code.includes('Loading')) {
+    showToast('Referral code is not ready yet.', 'warning');
+    return;
+  }
+  navigator.clipboard.writeText(code).then(() => {
+    showToast(`Referral code ${code} copied to clipboard!`, 'success');
+  }).catch(() => {
+    showToast(`Referral code: ${code}`, 'info');
+  });
+}
+
+/**
+ * 1-Click Copy Referral Link
+ */
+function copyReferralLink() {
+  const linkEl = document.getElementById('refDisplayLink');
+  const link = (linkEl ? linkEl.value : '').trim();
+  if (!link) {
+    showToast('Referral link is not ready yet.', 'warning');
+    return;
+  }
+  navigator.clipboard.writeText(link).then(() => {
+    showToast('Referral link copied to clipboard!', 'success');
+  }).catch(() => {
+    showToast(`Referral link: ${link}`, 'info');
+  });
+}
+
+/**
+ * Instant Share on Social Media / Messaging Apps
+ */
+function shareReferral(platform) {
+  const codeEl = document.getElementById('refDisplayCode');
+  const linkEl = document.getElementById('refDisplayLink');
+  const code = codeEl ? codeEl.innerText.trim() : '';
+  const link = linkEl ? linkEl.value.trim() : `${window.location.origin}/?ref=${code}`;
+  
+  const text = `Join STRICTWALLET, Nigeria's secure digital wallet for automated funding, cheap airtime, and data bundles! Sign up using my referral link: ${link} or referral code: ${code}`;
+
+  let shareUrl = '';
+  if (platform === 'whatsapp') {
+    shareUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(text)}`;
+  } else if (platform === 'telegram') {
+    shareUrl = `https://t.me/share/url?url=${encodeURIComponent(link)}&text=${encodeURIComponent(text)}`;
+  } else if (platform === 'sms') {
+    shareUrl = `sms:?body=${encodeURIComponent(text)}`;
+  } else if (platform === 'twitter') {
+    shareUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`;
+  }
+
+  if (shareUrl) {
+    window.open(shareUrl, '_blank');
+  }
+}
+
+// Make referral functions globally accessible to inline HTML onclick handlers
+window.loadReferralDashboard = loadReferralDashboard;
+window.copyReferralCode = copyReferralCode;
+window.copyReferralLink = copyReferralLink;
+window.shareReferral = shareReferral;
+
 

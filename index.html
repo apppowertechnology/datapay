@@ -1,20 +1,23 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8">
   <base href="/">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>STRICTWALLET — Accessible. Secure. In Control. | Telecoms & Event Ticketing</title>
-  <meta name="description" content="STRICTWALLET is a digital wallet platform in Nigeria for instant airtime, affordable data bundles, dedicated virtual bank accounts, and complete event ticketing and creator payouts.">
+  <meta name="description"
+    content="STRICTWALLET is a digital wallet platform in Nigeria for instant airtime, affordable data bundles, dedicated virtual bank accounts, and complete event ticketing and creator payouts.">
   <link rel="canonical" href="https://strictwallet.com.ng/">
 
   <!-- Open Graph / SEO -->
   <meta property="og:title" content="STRICTWALLET — Accessible. Secure. In Control.">
-  <meta property="og:description" content="Instant airtime, wholesale data bundles, and all-in-one event creation & ticketing in Nigeria.">
+  <meta property="og:description"
+    content="Instant airtime, wholesale data bundles, and all-in-one event creation & ticketing in Nigeria.">
   <meta property="og:url" content="https://strictwallet.com.ng/">
   <meta property="og:type" content="website">
   <meta property="og:image" content="https://strictwallet.com.ng/Image.png">
-  
+
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="/Image.png">
   <link rel="apple-touch-icon" href="/Image.png">
@@ -22,7 +25,9 @@
   <!-- Google Fonts & FontAwesome -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <link
+    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap"
+    rel="stylesheet">
   <!-- PWA Web App Manifest & Mobile Meta -->
   <link rel="manifest" href="/manifest.json">
   <meta name="theme-color" content="#00D09C">
@@ -36,13 +41,14 @@
 
   <!-- QR Code & Scanner & PDF Libraries for Event Ticketing -->
   <script src="/qrcode.min.js"></script>
-  <script>if(!window.QRCode){document.write('<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js"><\/script>');}</script>
+  <script>if (!window.QRCode) { document.write('<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.1/build/qrcode.min.js"><\/script>'); }</script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 
   <!-- Stylesheet -->
   <link rel="stylesheet" href="/style.css">
 </head>
+
 <body>
 
   <!-- Toast Notification Container -->
@@ -50,7 +56,7 @@
 
   <!-- ================= AUTHENTICATION MODALS / VIEWS ================= -->
   <div id="authWrapper" class="auth-wrapper">
-    
+
     <!-- Public Header Navigation -->
     <header class="public-header" style="width: 100%; border-radius: var(--radius-lg); margin-bottom: 24px;">
       <nav class="public-nav">
@@ -62,7 +68,8 @@
           </div>
         </a>
 
-        <button class="public-mobile-toggle" onclick="document.querySelector('#homeNavLinks').classList.toggle('open')" aria-label="Toggle navigation">
+        <button class="public-mobile-toggle" onclick="document.querySelector('#homeNavLinks').classList.toggle('open')"
+          aria-label="Toggle navigation">
           <i class="fa-solid fa-bars"></i>
         </button>
 
@@ -79,7 +86,8 @@
 
         <div class="public-nav-actions">
           <button type="button" class="btn btn-outline btn-sm" onclick="showAuthScreen('loginCard')">Sign In</button>
-          <button type="button" class="btn btn-primary btn-sm" onclick="showAuthScreen('registerCard')">Get Started</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="showAuthScreen('registerCard')">Get
+            Started</button>
         </div>
       </nav>
     </header>
@@ -98,7 +106,8 @@
       <form id="loginForm">
         <div class="form-group">
           <label class="form-label" for="loginEmail">Email Address or Phone Number</label>
-          <input type="text" id="loginEmail" placeholder="e.g. yourname@example.com or 08012345678" required autocomplete="username">
+          <input type="text" id="loginEmail" placeholder="e.g. yourname@example.com or 08012345678" required
+            autocomplete="username">
         </div>
 
         <div class="form-group">
@@ -108,14 +117,16 @@
           </div>
           <div style="position: relative;">
             <input type="password" id="loginPassword" placeholder="••••••••" required autocomplete="current-password">
-            <button type="button" id="toggleLoginPass" style="position: absolute; right: 14px; top: 50%; transform: translateY(-50%); background: transparent; color: var(--text-muted);">
+            <button type="button" id="toggleLoginPass"
+              style="position: absolute; right: 14px; top: 50%; transform: translateY(-50%); background: transparent; color: var(--text-muted);">
               <i class="fa-regular fa-eye"></i>
             </button>
           </div>
         </div>
 
         <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 22px;">
-          <label style="display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--text-secondary); cursor: pointer;">
+          <label
+            style="display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--text-secondary); cursor: pointer;">
             <input type="checkbox" id="rememberMe" style="width: auto;"> Remember me
           </label>
         </div>
@@ -165,11 +176,14 @@
         </div>
 
         <!-- Next of Kin (Recovery Question) -->
-        <div class="form-group" style="background: rgba(37, 99, 235, 0.08); border: 1px solid rgba(37, 99, 235, 0.2); padding: 14px; border-radius: var(--radius-md);">
-          <label class="form-label" for="regNextOfKin" style="color: var(--accent-blue-light); display: flex; align-items: center; gap: 6px;">
+        <div class="form-group"
+          style="background: rgba(37, 99, 235, 0.08); border: 1px solid rgba(37, 99, 235, 0.2); padding: 14px; border-radius: var(--radius-md);">
+          <label class="form-label" for="regNextOfKin"
+            style="color: var(--accent-blue-light); display: flex; align-items: center; gap: 6px;">
             <i class="fa-solid fa-shield-halved"></i> Security Question: What is the name of your next of kin?
           </label>
-          <input type="text" id="regNextOfKin" placeholder="Enter full name of next of kin" required style="background: rgba(13, 21, 45, 0.95);">
+          <input type="text" id="regNextOfKin" placeholder="Enter full name of next of kin" required
+            style="background: rgba(13, 21, 45, 0.95);">
           <span style="font-size: 0.72rem; color: var(--text-muted); margin-top: 4px; display: block;">
             * Used for secure password recovery if you ever lose access to your account.
           </span>
@@ -179,13 +193,15 @@
         <div class="form-group">
           <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
             <label class="form-label" for="regPassword" style="margin-bottom: 0;">Password</label>
-            <button type="button" id="btnGenStrongPass" class="btn-outline btn-sm" style="padding: 3px 8px; font-size: 0.72rem;">
+            <button type="button" id="btnGenStrongPass" class="btn-outline btn-sm"
+              style="padding: 3px 8px; font-size: 0.72rem;">
               <i class="fa-solid fa-wand-magic-sparkles"></i> Generate Strong Password
             </button>
           </div>
           <div style="position: relative;">
             <input type="password" id="regPassword" placeholder="••••••••" required>
-            <button type="button" id="toggleRegPass" style="position: absolute; right: 14px; top: 50%; transform: translateY(-50%); background: transparent; color: var(--text-muted);">
+            <button type="button" id="toggleRegPass"
+              style="position: absolute; right: 14px; top: 50%; transform: translateY(-50%); background: transparent; color: var(--text-muted);">
               <i class="fa-regular fa-eye"></i>
             </button>
           </div>
@@ -215,9 +231,57 @@
           <input type="password" id="regConfirmPassword" placeholder="••••••••" required>
         </div>
 
+        <!-- Referral Code Field -->
+        <div class="form-group" style="margin-top: 4px;">
+          <label class="form-label" for="regReferralCode"
+            style="display: flex; justify-content: space-between; align-items: center;">
+            <span><i class="fa-solid fa-gift" style="color: var(--accent-blue-light); margin-right: 5px;"></i> Referral
+              Code (Optional)</span>
+            <span id="refCodeStatusMsg" style="font-size: 0.72rem; font-weight: 600;"></span>
+          </label>
+          <input type="text" id="regReferralCode" placeholder="e.g. STW-XXXXX"
+            style="text-transform: uppercase; letter-spacing: 1.5px; font-family: var(--font-mono);">
+        </div>
+
         <button type="submit" id="regSubmitBtn" class="btn btn-primary btn-block" style="margin-top: 10px;">
           <i class="fa-solid fa-user-plus"></i> Register
         </button>
+      </form>
+
+      <!-- 1b. Registration OTP Verification Form -->
+      <form id="registerOtpForm" style="display: none; margin-top: 15px;">
+        <div class="va-instruction-alert"
+          style="margin-bottom: 16px; background: rgba(37, 99, 235, 0.1); border-color: rgba(37, 99, 235, 0.3); color: var(--accent-blue-light);">
+          <i class="fa-solid fa-mobile-screen-button"></i>
+          We have sent a 5-digit verification code to <strong id="regOtpMaskedPhone">your phone</strong>. Enter it below
+          to complete your registration.
+        </div>
+
+        <div class="form-group" style="text-align: center;">
+          <label class="form-label" for="regOtpInput"
+            style="font-size: 0.95rem; font-weight: 700; margin-bottom: 8px;">Enter 5-Digit Verification Code</label>
+          <input type="text" id="regOtpInput" maxlength="5" pattern="\d{5}" inputmode="numeric" placeholder="•••••"
+            required
+            style="letter-spacing: 12px; font-size: 1.7rem; font-family: var(--font-mono); text-align: center; font-weight: 800; max-width: 260px; margin: 0 auto; display: block; border-color: var(--accent-blue);">
+          <span style="font-size: 0.75rem; color: var(--text-muted); margin-top: 6px; display: block;">
+            Code expires in 5 minutes.
+          </span>
+        </div>
+
+        <button type="submit" id="regOtpSubmitBtn" class="btn btn-primary btn-block" style="margin-top: 14px;">
+          <i class="fa-solid fa-circle-check"></i> Verify &amp; Complete Registration
+        </button>
+
+        <div style="text-align: center; margin-top: 14px;">
+          <button type="button" id="regResendOtpBtn" class="btn-outline btn-sm"
+            style="display: inline-flex; align-items: center; gap: 6px;" disabled>
+            <i class="fa-solid fa-rotate-right"></i> Resend Code (<span id="regResendTimer">55</span>s)
+          </button>
+          <button type="button" id="regCancelOtpBtn" class="btn-outline btn-sm"
+            style="display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; border-color: var(--border-color); color: var(--text-muted);">
+            Back to Form
+          </button>
+        </div>
       </form>
 
       <div style="text-align: center; margin-top: 20px; font-size: 0.86rem; color: var(--text-muted);">
@@ -252,20 +316,26 @@
 
       <!-- Step 2: Set New Password (Appears after Step 1 Success) -->
       <form id="recoveryResetForm" style="display: none; margin-top: 15px;">
-        <div class="va-instruction-alert" style="margin-bottom: 16px; background: rgba(16, 185, 129, 0.1); border-color: rgba(16, 185, 129, 0.3); color: #34D399;">
+        <div class="va-instruction-alert"
+          style="margin-bottom: 16px; background: rgba(16, 185, 129, 0.1); border-color: rgba(16, 185, 129, 0.3); color: #34D399;">
           <i class="fa-solid fa-circle-check"></i> Security verification passed. Enter your new password below:
         </div>
 
         <div class="form-group">
           <label class="form-label" for="recNewPassword">New Password</label>
           <input type="password" id="recNewPassword" placeholder="••••••••" required>
-          
+
           <div class="password-meter-container" id="recPassMeter" style="margin-top: 8px;">
-            <div class="password-req-item" id="recReqMin8"><i class="fa-solid fa-circle-xmark"></i> Minimum 8 characters</div>
-            <div class="password-req-item" id="recReqUpper"><i class="fa-solid fa-circle-xmark"></i> At least one uppercase letter</div>
-            <div class="password-req-item" id="recReqLower"><i class="fa-solid fa-circle-xmark"></i> At least one lowercase letter</div>
-            <div class="password-req-item" id="recReqNumber"><i class="fa-solid fa-circle-xmark"></i> At least one number</div>
-            <div class="password-req-item" id="recReqSpecial"><i class="fa-solid fa-circle-xmark"></i> At least one special character</div>
+            <div class="password-req-item" id="recReqMin8"><i class="fa-solid fa-circle-xmark"></i> Minimum 8 characters
+            </div>
+            <div class="password-req-item" id="recReqUpper"><i class="fa-solid fa-circle-xmark"></i> At least one
+              uppercase letter</div>
+            <div class="password-req-item" id="recReqLower"><i class="fa-solid fa-circle-xmark"></i> At least one
+              lowercase letter</div>
+            <div class="password-req-item" id="recReqNumber"><i class="fa-solid fa-circle-xmark"></i> At least one
+              number</div>
+            <div class="password-req-item" id="recReqSpecial"><i class="fa-solid fa-circle-xmark"></i> At least one
+              special character</div>
           </div>
         </div>
 
@@ -285,19 +355,25 @@
     </div>
 
     <!-- Public Overview Showcase Banner -->
-    <section class="public-home-showcase" style="width: 100%; max-width: 900px; margin: 30px auto 16px; text-align: center;">
-      <div style="background: rgba(17, 27, 54, 0.75); border: 1px solid var(--border-color); border-radius: var(--radius-xl); padding: 30px 24px; box-shadow: var(--shadow-md);">
+    <section class="public-home-showcase"
+      style="width: 100%; max-width: 900px; margin: 30px auto 16px; text-align: center;">
+      <div
+        style="background: rgba(17, 27, 54, 0.75); border: 1px solid var(--border-color); border-radius: var(--radius-xl); padding: 30px 24px; box-shadow: var(--shadow-md);">
         <h1 style="font-size: 1.45rem; color: #FFF; margin-bottom: 8px;">
           STRICTWALLET — <span style="color: var(--accent-emerald);">Accessible. Secure. In Control.</span>
         </h1>
-        <p style="color: var(--text-secondary); font-size: 0.92rem; max-width: 720px; margin: 0 auto 20px; line-height: 1.6;">
-          Your trusted digital platform in Nigeria for automated mobile data bundles, instant airtime top-ups, secure Paystack wallet funding, and comprehensive event creation with anti-fraud QR ticket scanning and direct bank withdrawals.
+        <p
+          style="color: var(--text-secondary); font-size: 0.92rem; max-width: 720px; margin: 0 auto 20px; line-height: 1.6;">
+          Your trusted digital platform in Nigeria for automated mobile data bundles, instant airtime top-ups, secure
+          Paystack wallet funding, and comprehensive event creation with anti-fraud QR ticket scanning and direct bank
+          withdrawals.
         </p>
-        
+
         <div style="display: flex; justify-content: center; gap: 10px; flex-wrap: wrap;">
           <a href="/services" class="btn btn-outline btn-sm"><i class="fa-solid fa-list-check"></i> What We Offer</a>
           <a href="/how-it-works" class="btn btn-outline btn-sm"><i class="fa-solid fa-route"></i> How It Works</a>
-          <a href="/event-ticketing" class="btn btn-outline btn-sm"><i class="fa-solid fa-ticket"></i> Event Ticketing</a>
+          <a href="/event-ticketing" class="btn btn-outline btn-sm"><i class="fa-solid fa-ticket"></i> Event
+            Ticketing</a>
           <a href="/data-airtime" class="btn btn-outline btn-sm"><i class="fa-solid fa-wifi"></i> Data & Airtime</a>
           <a href="/pricing" class="btn btn-outline btn-sm"><i class="fa-solid fa-tags"></i> Pricing & Fees</a>
           <a href="/about" class="btn btn-outline btn-sm"><i class="fa-solid fa-circle-info"></i> About Us</a>
@@ -307,7 +383,8 @@
     </section>
 
     <!-- Public Footer Links on Auth View -->
-    <footer style="width: 100%; max-width: 900px; margin: 10px auto 0; padding-top: 18px; border-top: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; font-size: 0.82rem; color: var(--text-muted);">
+    <footer
+      style="width: 100%; max-width: 900px; margin: 10px auto 0; padding-top: 18px; border-top: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; font-size: 0.82rem; color: var(--text-muted);">
       <div>&copy; 2026 STRICTWALLET. All rights reserved.</div>
       <div style="display: flex; gap: 16px; flex-wrap: wrap;">
         <a href="/terms" style="color: var(--text-secondary); text-decoration: none;">Terms & Conditions</a>
@@ -319,7 +396,7 @@
 
   <!-- ================= MAIN APPLICATION DASHBOARD ================= -->
   <div id="appContainer" class="app-container" style="display: none;">
-    
+
     <!-- Sidebar Navigation -->
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-header">
@@ -348,6 +425,10 @@
           <i class="fa-solid fa-list-check"></i>
           <span>Wallet / Transactions</span>
         </div>
+        <div class="nav-item" data-view="viewReferrals">
+          <i class="fa-solid fa-gift"></i>
+          <span>Refer &amp; Earn</span>
+        </div>
         <div class="nav-item" data-view="viewEvents">
           <i class="fa-solid fa-calendar-days"></i>
           <span>Events</span>
@@ -360,7 +441,8 @@
           <i class="fa-solid fa-sliders"></i>
           <span>Settings</span>
         </div>
-        <div class="nav-item btn-install-pwa" onclick="installPWA()" style="display: none; color: var(--accent-emerald); cursor: pointer;">
+        <div class="nav-item btn-install-pwa" onclick="installPWA()"
+          style="display: none; color: var(--accent-emerald); cursor: pointer;">
           <i class="fa-solid fa-mobile-screen"></i>
           <span>Install App</span>
         </div>
@@ -386,7 +468,7 @@
 
     <!-- Main Wrapper -->
     <div class="main-wrapper">
-      
+
       <!-- Topbar Header -->
       <header class="topbar">
         <div class="topbar-left">
@@ -401,7 +483,8 @@
             <span class="balance-pill-label">Balance:</span>
             <span class="balance-pill-amount" id="topbarBalance">₦0.00</span>
           </div>
-          <button class="btn btn-outline btn-sm btn-install-pwa" onclick="installPWA()" style="display: none; border-color: var(--accent-emerald); color: var(--accent-emerald); padding: 7px 12px;">
+          <button class="btn btn-outline btn-sm btn-install-pwa" onclick="installPWA()"
+            style="display: none; border-color: var(--accent-emerald); color: var(--accent-emerald); padding: 7px 12px;">
             <i class="fa-solid fa-download"></i> Install App
           </button>
           <button class="btn btn-outline btn-sm" id="btnQuickFund" style="padding: 7px 12px;">
@@ -412,20 +495,21 @@
 
       <!-- Content Views Body -->
       <main class="content-body">
-        
+
         <!-- ================= 1. DASHBOARD VIEW ================= -->
         <section id="viewDashboard" class="view-section active-view">
-          
+
           <!-- Active Pending Deposit Alert Banner -->
           <div id="activePendingDepositBanner" style="display: none; margin-bottom: 20px;"></div>
 
           <div class="grid-cards-2">
-            
+
             <!-- Hero Wallet Balance Card -->
             <div class="wallet-hero-card">
               <div class="wallet-balance-title">
                 <span>AVAILABLE WALLET BALANCE</span>
-                <button id="toggleBalanceVisibility" style="background: transparent; color: var(--text-muted); font-size: 0.95rem;">
+                <button id="toggleBalanceVisibility"
+                  style="background: transparent; color: var(--text-muted); font-size: 0.95rem;">
                   <i class="fa-regular fa-eye" id="eyeIcon"></i>
                 </button>
               </div>
@@ -451,35 +535,44 @@
             </div>
 
             <!-- Sterling Bank Virtual Account Card -->
-            <div class="card" id="sterlingAccountCard" style="display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden;">
+            <div class="card" id="sterlingAccountCard"
+              style="display: flex; flex-direction: column; justify-content: space-between; position: relative; overflow: hidden;">
               <!-- Decorative subtle background badge -->
-              <div style="position: absolute; right: -15px; bottom: -20px; font-size: 7rem; opacity: 0.04; color: var(--accent-emerald); pointer-events: none;">
+              <div
+                style="position: absolute; right: -15px; bottom: -20px; font-size: 7rem; opacity: 0.04; color: var(--accent-emerald); pointer-events: none;">
                 <i class="fa-solid fa-building-columns"></i>
               </div>
 
               <!-- State A: Account Not Yet Generated (Eligible Existing Users) -->
-              <div id="sterlingAccountNotGenerated" style="display: none; height: 100%; flex-direction: column; justify-content: space-between; gap: 14px;">
+              <div id="sterlingAccountNotGenerated"
+                style="display: none; height: 100%; flex-direction: column; justify-content: space-between; gap: 14px;">
                 <div class="card-header" style="padding: 0; margin-bottom: 0;">
                   <div>
                     <h3 class="card-title" style="font-size: 1.05rem; display: flex; align-items: center; gap: 8px;">
-                      <i class="fa-solid fa-building-columns" style="color: var(--accent-emerald);"></i> Sterling Bank Account
+                      <i class="fa-solid fa-building-columns" style="color: var(--accent-emerald);"></i> Sterling Bank
+                      Account
                     </h3>
-                    <p class="card-subtitle" style="margin-top: 4px;">Get your permanent virtual bank account for automated wallet funding</p>
+                    <p class="card-subtitle" style="margin-top: 4px;">Get your permanent virtual bank account for
+                      automated wallet funding</p>
                   </div>
                   <div class="card-icon-badge emerald">
                     <i class="fa-solid fa-bolt"></i>
                   </div>
                 </div>
 
-                <p style="font-size: 0.85rem; color: var(--text-secondary); line-height: 1.5; margin: 0;">
-                  Fund your STRICTWALLET wallet directly by bank transfer from any Nigerian banking app or USSD using a dedicated Sterling Bank virtual account assigned to your name.
+                <p id="sterlingAccountNotGenDesc" style="font-size: 0.85rem; color: var(--text-secondary); line-height: 1.5; margin: 0;">
+                  Fund your STRICTWALLET wallet directly by bank transfer from any Nigerian banking app or USSD using a
+                  dedicated Sterling Bank virtual account assigned to your name.
                 </p>
 
                 <div>
-                  <button class="btn btn-primary" id="btnGenerateVirtualAccount" onclick="generateSterlingVirtualAccount()" style="width: 100%; justify-content: center;">
+                  <button class="btn btn-primary" id="btnGenerateVirtualAccount"
+                    onclick="generateSterlingVirtualAccount()" style="width: 100%; justify-content: center;">
                     <i class="fa-solid fa-plus-circle"></i> GENERATE VIRTUAL ACCOUNT
                   </button>
-                  <div id="generateAccountErrorMsg" style="display: none; margin-top: 8px; font-size: 0.82rem; color: var(--accent-red); line-height: 1.4;"></div>
+                  <div id="generateAccountErrorMsg"
+                    style="display: none; margin-top: 8px; font-size: 0.82rem; color: var(--accent-red); line-height: 1.4;">
+                  </div>
                 </div>
               </div>
 
@@ -488,47 +581,94 @@
                 <div class="card-header" style="padding: 0; margin-bottom: 0;">
                   <div>
                     <div style="display: flex; align-items: center; gap: 6px;">
-                      <span style="font-size: 0.72rem; font-weight: 700; color: var(--accent-emerald); letter-spacing: 0.06em; text-transform: uppercase; background: rgba(0, 208, 156, 0.12); padding: 3px 8px; border-radius: 4px;">Automated Bank Funding</span>
+                      <span id="sterlingAccountBadge"
+                        style="font-size: 0.72rem; font-weight: 700; color: var(--accent-emerald); letter-spacing: 0.06em; text-transform: uppercase; background: rgba(0, 208, 156, 0.12); padding: 3px 8px; border-radius: 4px;">Automated
+                        Bank Funding</span>
                     </div>
-                    <h3 class="card-title" style="font-size: 1.08rem; margin-top: 6px; display: flex; align-items: center; gap: 8px;">
-                      <i class="fa-solid fa-building-columns" style="color: var(--accent-emerald);"></i> <span id="sterlingBankNameDisplay">Sterling Bank</span>
+                    <h3 class="card-title"
+                      style="font-size: 1.08rem; margin-top: 6px; display: flex; align-items: center; gap: 8px;">
+                      <i class="fa-solid fa-building-columns" style="color: var(--accent-emerald);"></i> <span
+                        id="sterlingBankNameDisplay">Sterling Bank</span>
                     </h3>
                   </div>
-                  <div class="card-icon-badge emerald">
+                  <div class="card-icon-badge emerald" id="sterlingAccountIconBadge">
                     <i class="fa-solid fa-shield-halved"></i>
                   </div>
                 </div>
 
+                <!-- Suspension Warning Banner inside Card -->
+                <div id="sterlingAccountSuspensionNotice"
+                  style="display: none; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: var(--radius-sm); padding: 10px 12px; color: #fca5a5; font-size: 0.8rem; font-weight: 600; line-height: 1.45;">
+                  <i class="fa-solid fa-triangle-exclamation" style="color: #f87171; margin-right: 5px;"></i>
+                  <strong>DO NOT TRANSFER FUNDS:</strong> This virtual account is temporarily suspended. Any money transferred will NOT be automatically credited to your wallet.
+                </div>
+
                 <!-- Account Number & Copy Button -->
-                <div style="background: rgba(13, 21, 45, 0.8); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 12px 14px; display: flex; align-items: center; justify-content: space-between;">
+                <div id="sterlingAccountNumberBox"
+                  style="background: rgba(13, 21, 45, 0.8); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 12px 14px; display: flex; align-items: center; justify-content: space-between;">
                   <div>
-                    <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600;">Account Number</div>
-                    <div id="sterlingAccountNumberDisplay" style="font-family: var(--font-mono); font-size: 1.35rem; font-weight: 800; color: #FFF; letter-spacing: 0.05em; margin-top: 2px;">
+                    <div
+                      style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600;">
+                      Account Number</div>
+                    <div id="sterlingAccountNumberDisplay"
+                      style="font-family: var(--font-mono); font-size: 1.35rem; font-weight: 800; color: #FFF; letter-spacing: 0.05em; margin-top: 2px;">
                       ----------
                     </div>
                   </div>
-                  <button class="btn btn-secondary btn-sm" id="btnCopySterlingAccount" onclick="copySterlingAccountNumber()" title="Copy Account Number" style="padding: 8px 12px; gap: 6px;">
+                  <button class="btn btn-secondary btn-sm" id="btnCopySterlingAccount"
+                    onclick="copySterlingAccountNumber()" title="Copy Account Number"
+                    style="padding: 8px 12px; gap: 6px;">
                     <i class="fa-regular fa-copy" id="copySterlingIcon"></i> <span id="copySterlingText">Copy</span>
                   </button>
                 </div>
 
                 <!-- Account Holder Name -->
-                <div style="display: flex; justify-content: space-between; align-items: center; font-size: 0.84rem; padding: 0 4px;">
+                <div
+                  style="display: flex; justify-content: space-between; align-items: center; font-size: 0.84rem; padding: 0 4px;">
                   <span style="color: var(--text-muted);">Account Name:</span>
                   <strong id="sterlingAccountNameDisplay" style="color: #FFF; text-align: right;">--</strong>
                 </div>
 
                 <!-- Instruction & Fee Notice -->
-                <div style="background: rgba(0, 208, 156, 0.06); border-left: 3px solid var(--accent-emerald); padding: 8px 12px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0;">
-                  <p style="font-size: 0.78rem; color: var(--text-secondary); margin: 0; line-height: 1.45;">
+                <div id="sterlingAccountInstructionWrap"
+                  style="background: rgba(0, 208, 156, 0.06); border-left: 3px solid var(--accent-emerald); padding: 8px 12px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0;">
+                  <p id="sterlingAccountInstructionText" style="font-size: 0.78rem; color: var(--text-secondary); margin: 0; line-height: 1.45;">
                     <i class="fa-solid fa-circle-info" style="color: var(--accent-emerald); margin-right: 4px;"></i>
-                    Transfer money into this account from any bank app or USSD to fund your STRICTWALLET wallet. (₦25 fee charged per incoming transfer).
+                    Transfer money into this account from any bank app or USSD to fund your STRICTWALLET wallet. (₦25
+                    fee charged per incoming transfer).
                   </p>
                 </div>
               </div>
 
             </div>
 
+          </div>
+
+          <!-- Refer & Earn Promotional Card / Banner -->
+          <div class="referral-dashboard-banner" onclick="navigateToView('viewReferrals')"
+            style="cursor: pointer; margin-bottom: 24px; background: linear-gradient(135deg, rgba(37, 99, 235, 0.15) 0%, rgba(13, 21, 45, 0.95) 100%); border: 1px solid rgba(37, 99, 235, 0.35); border-radius: var(--radius-lg); padding: 18px 22px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; position: relative; overflow: hidden;">
+            <div style="display: flex; align-items: center; gap: 16px;">
+              <div
+                style="width: 50px; height: 50px; border-radius: 12px; background: rgba(37, 99, 235, 0.2); border: 1px solid rgba(37, 99, 235, 0.4); display: flex; align-items: center; justify-content: center; font-size: 1.5rem; color: #60a5fa;">
+                <i class="fa-solid fa-gift"></i>
+              </div>
+              <div>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                  <span
+                    style="font-size: 0.72rem; font-weight: 700; color: #60a5fa; text-transform: uppercase; letter-spacing: 0.05em; background: rgba(37, 99, 235, 0.2); padding: 2px 8px; border-radius: 4px;">Referral
+                    Reward</span>
+                  <span style="font-size: 0.72rem; color: #34d399; font-weight: 600;"><i
+                      class="fa-solid fa-circle-check"></i> Earn ₦5,000 Cash</span>
+                </div>
+                <h4 style="margin: 4px 0 2px; font-size: 1.05rem; color: #fff; font-weight: 700;">Invite 50 Friends
+                  &amp; Get ₦5,000 Direct to Your Wallet!</h4>
+                <p style="margin: 0; font-size: 0.8rem; color: var(--text-secondary);">Share your referral link with
+                  friends. When they transact ₦50k collectively, you receive ₦5,000 instantly.</p>
+              </div>
+            </div>
+            <button class="btn btn-primary btn-sm" style="gap: 6px; white-space: nowrap;">
+              <span>View Referrals</span> <i class="fa-solid fa-arrow-right"></i>
+            </button>
           </div>
 
           <!-- Platform Statistics Grid -->
@@ -620,8 +760,10 @@
           <div class="card" style="margin-top: 24px;">
             <div class="card-header" style="flex-wrap: wrap; gap: 10px;">
               <div>
-                <h3 class="card-title"><i class="fa-solid fa-share-nodes" style="color: var(--accent-emerald);"></i> Connect on Social Media</h3>
-                <p class="card-subtitle">Join our verified official channels and community groups for news and announcements</p>
+                <h3 class="card-title"><i class="fa-solid fa-share-nodes" style="color: var(--accent-emerald);"></i>
+                  Connect on Social Media</h3>
+                <p class="card-subtitle">Join our verified official channels and community groups for news and
+                  announcements</p>
               </div>
             </div>
             <div class="social-links-grid" id="userSocialLinksContainer">
@@ -670,8 +812,9 @@
 
               <div class="form-group">
                 <label class="form-label" for="airtimeAmount">Amount (₦50 - ₦50,000)</label>
-                <input type="number" id="airtimeAmount" placeholder="Enter amount (e.g. 1000)" min="50" max="50000" required>
-                
+                <input type="number" id="airtimeAmount" placeholder="Enter amount (e.g. 1000)" min="50" max="50000"
+                  required>
+
                 <div class="amount-pills">
                   <span class="amount-pill" data-amount="100">₦100</span>
                   <span class="amount-pill" data-amount="200">₦200</span>
@@ -725,7 +868,8 @@
               <div class="form-group" style="margin-top: 14px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
                   <label class="form-label" style="margin-bottom: 0;">Select Plan Category</label>
-                  <span id="categoryStatusNote" style="font-size: 0.78rem; color: var(--accent-emerald);">Choose bundle category</span>
+                  <span id="categoryStatusNote" style="font-size: 0.78rem; color: var(--accent-emerald);">Choose bundle
+                    category</span>
                 </div>
                 <div class="category-pills" id="dataCategorySelector">
                   <!-- Category pills injected dynamically based on selected network -->
@@ -744,7 +888,9 @@
                   <label class="form-label" style="margin-bottom: 0;">
                     Available Plans (<span id="currentCategoryBadge" style="color: var(--accent-emerald);">SME</span>)
                   </label>
-                  <span id="planCountBadge" class="badge" style="background: rgba(255, 255, 255, 0.08); font-size: 0.75rem; color: var(--text-muted);">0 plans available</span>
+                  <span id="planCountBadge" class="badge"
+                    style="background: rgba(255, 255, 255, 0.08); font-size: 0.75rem; color: var(--text-muted);">0 plans
+                    available</span>
                 </div>
                 <div class="plan-cards-grid" id="dataPlansGrid">
                   <!-- Data plan cards injected dynamically via JS -->
@@ -755,8 +901,11 @@
               <div id="selectedPlanPreviewBox" class="selected-plan-box" style="display: none;">
                 <div class="selected-plan-details">
                   <div class="selected-plan-meta">
-                    <span class="badge" id="selectedPlanMetaBadge" style="background: rgba(0, 208, 156, 0.15); color: var(--accent-emerald); font-weight: 700;">MTN • SME</span>
-                    <span class="selected-plan-validity" id="selectedPlanValidityText"><i class="fa-regular fa-clock"></i> 30 Days</span>
+                    <span class="badge" id="selectedPlanMetaBadge"
+                      style="background: rgba(0, 208, 156, 0.15); color: var(--accent-emerald); font-weight: 700;">MTN •
+                      SME</span>
+                    <span class="selected-plan-validity" id="selectedPlanValidityText"><i
+                        class="fa-regular fa-clock"></i> 30 Days</span>
                   </div>
                   <div class="selected-plan-title" id="selectedPlanTitleText">1.0 GB SME</div>
                 </div>
@@ -766,7 +915,8 @@
                 </div>
               </div>
 
-              <button type="submit" id="btnDataProceed" class="btn btn-primary btn-block" style="padding: 14px; margin-top: 24px;" disabled>
+              <button type="submit" id="btnDataProceed" class="btn btn-primary btn-block"
+                style="padding: 14px; margin-top: 24px;" disabled>
                 <i class="fa-solid fa-bolt"></i> Proceed to Confirmation
               </button>
             </form>
@@ -783,7 +933,8 @@
               </div>
 
               <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-                <input type="text" id="txSearchInput" placeholder="Search by ID, Phone, Ref..." style="width: 240px; padding: 8px 14px;">
+                <input type="text" id="txSearchInput" placeholder="Search by ID, Phone, Ref..."
+                  style="width: 240px; padding: 8px 14px;">
                 <select id="txFilterType" style="width: 140px; padding: 8px 12px;">
                   <option value="all">All Types</option>
                   <option value="deposit">Deposits</option>
@@ -832,8 +983,11 @@
                 <p class="card-subtitle">Create support tickets or reach our direct WhatsApp help desk anytime</p>
               </div>
               <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
-                <a href="https://wa.me/2349161041419?text=Hello%20STRICTWALLET%20Customer%20Care,%20I%20need%20assistance." target="_blank" rel="noopener noreferrer" class="btn" style="background: #25D366; color: #FFF; font-weight: 700; box-shadow: 0 4px 14px rgba(37, 211, 102, 0.35);">
-                  <i class="fa-brands fa-whatsapp" style="font-size: 1.15rem;"></i> WhatsApp Customer Service (09161041419)
+                <a href="https://wa.me/2349161041419?text=Hello%20STRICTWALLET%20Customer%20Care,%20I%20need%20assistance."
+                  target="_blank" rel="noopener noreferrer" class="btn"
+                  style="background: #25D366; color: #FFF; font-weight: 700; box-shadow: 0 4px 14px rgba(37, 211, 102, 0.35);">
+                  <i class="fa-brands fa-whatsapp" style="font-size: 1.15rem;"></i> WhatsApp Customer Service
+                  (09161041419)
                 </a>
                 <button class="btn btn-primary" id="btnOpenNewTicketModal">
                   <i class="fa-solid fa-plus"></i> Open New Ticket
@@ -888,8 +1042,10 @@
           <div id="eventsTabDiscover">
             <div style="display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap;">
               <div style="flex: 1; min-width: 240px; position: relative;">
-                <input type="text" id="searchEventsInput" placeholder="Search events by title, venue, or keyword..." style="padding-left: 38px;">
-                <i class="fa-solid fa-magnifying-glass" style="position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--text-muted);"></i>
+                <input type="text" id="searchEventsInput" placeholder="Search events by title, venue, or keyword..."
+                  style="padding-left: 38px;">
+                <i class="fa-solid fa-magnifying-glass"
+                  style="position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: var(--text-muted);"></i>
               </div>
               <button class="btn btn-secondary" onclick="loadMarketplaceEvents()">
                 <i class="fa-solid fa-rotate"></i> Refresh
@@ -914,13 +1070,16 @@
 
           <!-- TAB 2: MY ORGANIZED EVENTS -->
           <div id="eventsTabMyEvents" style="display: none;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 10px;">
+            <div
+              style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 10px;">
               <div>
                 <h3 style="font-size: 1.15rem; color: #FFF; margin-bottom: 4px;">Event Creator Dashboard</h3>
-                <p style="font-size: 0.82rem; color: var(--text-secondary);">Manage your published experiences, attendee lists, ticket check-in, and sales.</p>
+                <p style="font-size: 0.82rem; color: var(--text-secondary);">Manage your published experiences, attendee
+                  lists, ticket check-in, and sales.</p>
               </div>
               <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                <button class="btn btn-outline btn-sm" onclick="navigateToView('viewSettings'); scrollToCreatorTransactions();">
+                <button class="btn btn-outline btn-sm"
+                  onclick="navigateToView('viewSettings'); scrollToCreatorTransactions();">
                   <i class="fa-solid fa-wallet"></i> Creator Wallet & History
                 </button>
                 <button class="btn btn-outline btn-sm" onclick="loadMyOrganizedEvents()">
@@ -945,10 +1104,12 @@
 
           <!-- TAB 3: MY TICKETS -->
           <div id="eventsTabMyTickets" style="display: none;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 10px;">
+            <div
+              style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 10px;">
               <div>
                 <h3 style="font-size: 1.15rem; color: #FFF; margin-bottom: 4px;">My Purchased Tickets</h3>
-                <p style="font-size: 0.82rem; color: var(--text-secondary);">Access your personalized tickets with secure QR codes for event entry.</p>
+                <p style="font-size: 0.82rem; color: var(--text-secondary);">Access your personalized tickets with
+                  secure QR codes for event entry.</p>
               </div>
               <button class="btn btn-outline btn-sm" onclick="loadMyTickets()">
                 <i class="fa-solid fa-rotate"></i> Refresh Tickets
@@ -972,7 +1133,7 @@
 
         <!-- ================= 7. SETTINGS VIEW ================= -->
         <section id="viewSettings" class="view-section">
-          
+
           <!-- Event Creator Wallet Card (Settings Integration) -->
           <div class="organizer-wallet-box">
             <div class="organizer-wallet-badge">
@@ -996,7 +1157,8 @@
 
           <!-- Event Creator Wallet Transactions & Withdrawal History Card -->
           <div class="card" id="creatorWalletTxSection" style="margin-bottom: 24px;">
-            <div class="card-header" style="flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center;">
+            <div class="card-header"
+              style="flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center;">
               <div>
                 <h3 class="card-title" style="display: flex; align-items: center; gap: 8px;">
                   <i class="fa-solid fa-clock-rotate-left" style="color: var(--accent-emerald);"></i>
@@ -1031,7 +1193,7 @@
           </div>
 
           <div class="grid-cards-2">
-            
+
             <!-- User Profile Details -->
             <div class="card">
               <div class="card-header">
@@ -1057,38 +1219,52 @@
               </div>
 
               <!-- Action Button for Eligible Old Users -->
-              <div id="settingsUpdateDetailsAction" style="display: none; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border-color);">
-                <button type="button" class="btn btn-primary btn-block" id="btnUpdateDetails" onclick="openUpdateDetailsForm()">
+              <div id="settingsUpdateDetailsAction"
+                style="display: none; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border-color);">
+                <button type="button" class="btn btn-primary btn-block" id="btnUpdateDetails"
+                  onclick="openUpdateDetailsForm()">
                   <i class="fa-solid fa-user-pen"></i> Update Details
                 </button>
               </div>
 
               <!-- Update Name Details Form (Revealed when clicking Update Details) -->
-              <div id="settingsUpdateDetailsFormContainer" style="display: none; margin-top: 16px; background: rgba(13, 21, 45, 0.7); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px;">
-                <h4 style="font-size: 0.95rem; margin-bottom: 6px; color: var(--accent-emerald); display: flex; align-items: center; gap: 8px;">
+              <div id="settingsUpdateDetailsFormContainer"
+                style="display: none; margin-top: 16px; background: rgba(13, 21, 45, 0.7); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px;">
+                <h4
+                  style="font-size: 0.95rem; margin-bottom: 6px; color: var(--accent-emerald); display: flex; align-items: center; gap: 8px;">
                   <i class="fa-solid fa-user-pen"></i> Update Name Details
                 </h4>
                 <p style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px; line-height: 1.4;">
-                  Please provide your separate First Name and Last Name below. This will update your profile and allow you to generate your dedicated virtual account number.
+                  Please provide your separate First Name and Last Name below. This will update your profile and allow
+                  you to generate your dedicated virtual account number.
                 </p>
 
                 <form id="updateNameDetailsForm" onsubmit="submitUpdateNameDetails(event)">
                   <div class="form-group" style="margin-bottom: 12px;">
-                    <label class="form-label" for="updateFirstName">First Name <span style="color: #f87171;">*</span></label>
-                    <input type="text" id="updateFirstName" placeholder="e.g. Chukwuemeka" autocomplete="given-name" required>
-                    <div id="updateFirstNameError" style="display: none; color: #f87171; font-size: 0.75rem; margin-top: 4px;"></div>
+                    <label class="form-label" for="updateFirstName">First Name <span
+                        style="color: #f87171;">*</span></label>
+                    <input type="text" id="updateFirstName" placeholder="e.g. Chukwuemeka" autocomplete="given-name"
+                      required>
+                    <div id="updateFirstNameError"
+                      style="display: none; color: #f87171; font-size: 0.75rem; margin-top: 4px;"></div>
                   </div>
 
                   <div class="form-group" style="margin-bottom: 16px;">
-                    <label class="form-label" for="updateLastName">Last Name <span style="color: #f87171;">*</span></label>
-                    <input type="text" id="updateLastName" placeholder="e.g. Adeyemi" autocomplete="family-name" required>
-                    <div id="updateLastNameError" style="display: none; color: #f87171; font-size: 0.75rem; margin-top: 4px;"></div>
+                    <label class="form-label" for="updateLastName">Last Name <span
+                        style="color: #f87171;">*</span></label>
+                    <input type="text" id="updateLastName" placeholder="e.g. Adeyemi" autocomplete="family-name"
+                      required>
+                    <div id="updateLastNameError"
+                      style="display: none; color: #f87171; font-size: 0.75rem; margin-top: 4px;"></div>
                   </div>
 
-                  <div id="updateNameGlobalError" style="display: none; color: #f87171; font-size: 0.82rem; margin-bottom: 14px; padding: 10px; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.25); border-radius: var(--radius-sm);"></div>
+                  <div id="updateNameGlobalError"
+                    style="display: none; color: #f87171; font-size: 0.82rem; margin-bottom: 14px; padding: 10px; background: rgba(239, 68, 68, 0.1); border: 1px solid rgba(239, 68, 68, 0.25); border-radius: var(--radius-sm);">
+                  </div>
 
                   <div style="display: flex; gap: 10px;">
-                    <button type="submit" class="btn btn-primary" id="btnSaveNameDetails" style="flex: 1; justify-content: center;">
+                    <button type="submit" class="btn btn-primary" id="btnSaveNameDetails"
+                      style="flex: 1; justify-content: center;">
                       <i class="fa-solid fa-floppy-disk"></i> Save Details
                     </button>
                     <button type="button" class="btn btn-secondary" onclick="cancelUpdateDetailsForm()">
@@ -1099,32 +1275,46 @@
               </div>
 
               <!-- Post-Update Action: Generate Virtual Account Number -->
-              <div id="settingsVirtualAccountPrompt" style="display: none; margin-top: 18px; padding: 16px; background: rgba(0, 208, 156, 0.08); border: 1px solid rgba(0, 208, 156, 0.25); border-radius: var(--radius-md);">
+              <div id="settingsVirtualAccountPrompt"
+                style="display: none; margin-top: 18px; padding: 16px; background: rgba(0, 208, 156, 0.08); border: 1px solid rgba(0, 208, 156, 0.25); border-radius: var(--radius-md);">
                 <div style="display: flex; align-items: flex-start; gap: 12px;">
-                  <div style="color: var(--accent-emerald); font-size: 1.2rem; margin-top: 2px;"><i class="fa-solid fa-circle-check"></i></div>
+                  <div style="color: var(--accent-emerald); font-size: 1.2rem; margin-top: 2px;"><i
+                      class="fa-solid fa-circle-check"></i></div>
                   <div style="flex: 1;">
                     <div style="font-weight: 700; color: #fff; font-size: 0.95rem;">Name Details Saved</div>
-                    <p style="font-size: 0.82rem; color: var(--text-secondary); margin: 4px 0 12px 0; line-height: 1.4;">
-                      Your First Name and Last Name have been saved. You can now generate your dedicated Sterling Bank virtual account number.
+                    <p
+                      style="font-size: 0.82rem; color: var(--text-secondary); margin: 4px 0 12px 0; line-height: 1.4;">
+                      Your First Name and Last Name have been saved. You can now generate your dedicated Sterling Bank
+                      virtual account number.
                     </p>
-                    <button type="button" class="btn btn-primary btn-block" id="btnSettingsGenerateVirtualAccount" onclick="triggerVirtualAccountGenerationFromSettings()">
+                    <button type="button" class="btn btn-primary btn-block" id="btnSettingsGenerateVirtualAccount"
+                      onclick="triggerVirtualAccountGenerationFromSettings()">
                       <i class="fa-solid fa-plus-circle"></i> Generate Virtual Account Number
                     </button>
-                    <div id="settingsVirtualAccountErrorMsg" style="display: none; margin-top: 8px; font-size: 0.82rem; color: var(--accent-red); line-height: 1.4;"></div>
+                    <div id="settingsVirtualAccountErrorMsg"
+                      style="display: none; margin-top: 8px; font-size: 0.82rem; color: var(--accent-red); line-height: 1.4;">
+                    </div>
                   </div>
                 </div>
               </div>
 
               <!-- Virtual Account Details in Settings (when assigned) -->
-              <div id="settingsVirtualAccountDisplay" style="display: none; margin-top: 18px; padding: 14px; background: rgba(13, 21, 45, 0.8); border: 1px solid var(--border-color); border-radius: var(--radius-md);">
-                <div style="font-size: 0.72rem; font-weight: 700; color: var(--accent-emerald); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px;">
+              <div id="settingsVirtualAccountDisplay"
+                style="display: none; margin-top: 18px; padding: 14px; background: rgba(13, 21, 45, 0.8); border: 1px solid var(--border-color); border-radius: var(--radius-md);">
+                <div
+                  style="font-size: 0.72rem; font-weight: 700; color: var(--accent-emerald); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px;">
                   <i class="fa-solid fa-building-columns"></i> Dedicated Virtual Account
                 </div>
-                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+                <div
+                  style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
                   <div>
-                    <div style="font-size: 0.8rem; color: var(--text-secondary);">Bank: <strong id="settingsBankNameDisplay" style="color: #fff;">Sterling Bank</strong></div>
-                    <div style="font-size: 1.15rem; font-weight: 800; letter-spacing: 0.05em; color: var(--accent-emerald); margin: 2px 0;" id="settingsAccountNumberDisplay">--</div>
-                    <div style="font-size: 0.8rem; color: var(--text-secondary);">Account Name: <span id="settingsAccountNameDisplay" style="color: #fff;">--</span></div>
+                    <div style="font-size: 0.8rem; color: var(--text-secondary);">Bank: <strong
+                        id="settingsBankNameDisplay" style="color: #fff;">Sterling Bank</strong></div>
+                    <div
+                      style="font-size: 1.15rem; font-weight: 800; letter-spacing: 0.05em; color: var(--accent-emerald); margin: 2px 0;"
+                      id="settingsAccountNumberDisplay">--</div>
+                    <div style="font-size: 0.8rem; color: var(--text-secondary);">Account Name: <span
+                        id="settingsAccountNameDisplay" style="color: #fff;">--</span></div>
                   </div>
                   <button type="button" class="btn btn-outline btn-sm" onclick="copySettingsVirtualAccount()">
                     <i class="fa-regular fa-copy"></i> Copy
@@ -1141,7 +1331,8 @@
               </div>
 
               <!-- Transaction PIN Section -->
-              <form id="pinForm" style="margin-bottom: 28px; padding-bottom: 24px; border-bottom: 1px solid var(--border-color);">
+              <form id="pinForm"
+                style="margin-bottom: 28px; padding-bottom: 24px; border-bottom: 1px solid var(--border-color);">
                 <h4 style="font-size: 0.95rem; margin-bottom: 12px; color: var(--accent-emerald);">
                   <i class="fa-solid fa-key"></i> 4-Digit Transaction PIN
                 </h4>
@@ -1178,13 +1369,18 @@
                 <div class="form-group">
                   <label class="form-label" for="changeNewPass">New Password</label>
                   <input type="password" id="changeNewPass" required placeholder="••••••••">
-                  
+
                   <div class="password-meter-container" id="changePassMeter" style="margin-top: 8px;">
-                    <div class="password-req-item" id="cpReqMin8"><i class="fa-solid fa-circle-xmark"></i> Minimum 8 characters</div>
-                    <div class="password-req-item" id="cpReqUpper"><i class="fa-solid fa-circle-xmark"></i> At least one uppercase letter</div>
-                    <div class="password-req-item" id="cpReqLower"><i class="fa-solid fa-circle-xmark"></i> At least one lowercase letter</div>
-                    <div class="password-req-item" id="cpReqNumber"><i class="fa-solid fa-circle-xmark"></i> At least one number</div>
-                    <div class="password-req-item" id="cpReqSpecial"><i class="fa-solid fa-circle-xmark"></i> At least one special character</div>
+                    <div class="password-req-item" id="cpReqMin8"><i class="fa-solid fa-circle-xmark"></i> Minimum 8
+                      characters</div>
+                    <div class="password-req-item" id="cpReqUpper"><i class="fa-solid fa-circle-xmark"></i> At least one
+                      uppercase letter</div>
+                    <div class="password-req-item" id="cpReqLower"><i class="fa-solid fa-circle-xmark"></i> At least one
+                      lowercase letter</div>
+                    <div class="password-req-item" id="cpReqNumber"><i class="fa-solid fa-circle-xmark"></i> At least
+                      one number</div>
+                    <div class="password-req-item" id="cpReqSpecial"><i class="fa-solid fa-circle-xmark"></i> At least
+                      one special character</div>
                   </div>
                 </div>
 
@@ -1207,7 +1403,8 @@
             <div class="card-header">
               <div>
                 <h3 class="card-title" style="display: flex; align-items: center; gap: 8px;">
-                  <i class="fa-solid fa-comment-sms" style="color: var(--accent-blue-light);"></i> Transaction SMS Alerts
+                  <i class="fa-solid fa-comment-sms" style="color: var(--accent-blue-light);"></i> Transaction SMS
+                  Alerts
                 </h3>
                 <p class="card-subtitle">Receive transactional SMS alerts for your wallet transactions</p>
               </div>
@@ -1215,9 +1412,12 @@
             </div>
 
             <!-- Current Status & Toggle Control -->
-            <div style="background: rgba(13, 21, 45, 0.8); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;">
+            <div
+              style="background: rgba(13, 21, 45, 0.8); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 18px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;">
               <div>
-                <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; font-weight: 600; letter-spacing: 0.05em;">Alert Preference</div>
+                <div
+                  style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; font-weight: 600; letter-spacing: 0.05em;">
+                  Alert Preference</div>
                 <div style="font-size: 1.25rem; font-weight: 800; margin-top: 2px;" id="smsAlertsStatusText">
                   Transaction SMS Alerts: <span style="color: #f87171;" id="smsAlertsStatusVal">OFF</span>
                 </div>
@@ -1234,6 +1434,286 @@
           </div>
         </section>
 
+        <!-- ================= 8. REFERRAL PROGRAM VIEW ================= -->
+        <section id="viewReferrals" class="view-section">
+          <!-- Section Heading -->
+          <div style="margin-bottom: 22px;">
+            <div
+              style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+              <div>
+                <h2
+                  style="font-size: 1.35rem; font-weight: 800; color: #FFF; display: flex; align-items: center; gap: 10px;">
+                  <i class="fa-solid fa-gift" style="color: var(--accent-blue-light);"></i> Refer &amp; Earn ₦5,000 Cash
+                  Reward
+                </h2>
+                <p style="color: var(--text-secondary); font-size: 0.88rem; margin-top: 4px;">
+                  Invite friends to STRICTWALLET. When 50 referred users complete at least ₦50,000 in qualifying
+                  transactions, receive a ₦5,000 reward credited directly to your wallet.
+                </p>
+              </div>
+              <button type="button" class="btn btn-outline btn-sm" onclick="loadReferralDashboard(true)">
+                <i class="fa-solid fa-rotate"></i> Refresh Referral Stats
+              </button>
+            </div>
+          </div>
+
+          <!-- Alert / Status Banner -->
+          <div id="referralStatusBanner" style="display: none; margin-bottom: 20px;"></div>
+
+          <!-- 4 Referral Metric Cards -->
+          <div class="grid-cards-4" style="margin-bottom: 24px;">
+            <!-- Card 1: Referrals Count -->
+            <div class="card">
+              <div class="card-header" style="margin-bottom: 8px;">
+                <div>
+                  <div class="card-title" id="refCardTotalInvited"
+                    style="font-size: 1.5rem; font-weight: 800; color: #FFF;">0 / 50</div>
+                  <div class="card-subtitle">Registered Referrals</div>
+                </div>
+                <div class="card-icon-badge blue">
+                  <i class="fa-solid fa-users"></i>
+                </div>
+              </div>
+              <!-- Progress Bar -->
+              <div
+                style="background: rgba(255,255,255,0.08); border-radius: 999px; height: 8px; overflow: hidden; margin-top: 10px;">
+                <div id="refCountProgressBar"
+                  style="background: linear-gradient(90deg, var(--accent-blue), #60a5fa); height: 100%; width: 0%; transition: width 0.4s ease;">
+                </div>
+              </div>
+              <div
+                style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 0.72rem; color: var(--text-muted);">
+                <span>Target: 50 Users</span>
+                <span id="refCountPercentText" style="font-weight: 700; color: #60a5fa;">0%</span>
+              </div>
+            </div>
+
+            <!-- Card 2: Qualifying Volume -->
+            <div class="card">
+              <div class="card-header" style="margin-bottom: 8px;">
+                <div>
+                  <div class="card-title" id="refCardTotalVolume"
+                    style="font-size: 1.5rem; font-weight: 800; color: #FFF;">₦0.00</div>
+                  <div class="card-subtitle">Collective Qualifying Volume</div>
+                </div>
+                <div class="card-icon-badge emerald">
+                  <i class="fa-solid fa-chart-line"></i>
+                </div>
+              </div>
+              <!-- Progress Bar -->
+              <div
+                style="background: rgba(255,255,255,0.08); border-radius: 999px; height: 8px; overflow: hidden; margin-top: 10px;">
+                <div id="refVolumeProgressBar"
+                  style="background: linear-gradient(90deg, var(--accent-emerald), #34d399); height: 100%; width: 0%; transition: width 0.4s ease;">
+                </div>
+              </div>
+              <div
+                style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px; font-size: 0.72rem; color: var(--text-muted);">
+                <span>Target: ₦50,000.00</span>
+                <span id="refVolumePercentText" style="font-weight: 700; color: #34d399;">0%</span>
+              </div>
+            </div>
+
+            <!-- Card 3: Campaign Status -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title" id="refCardStatus" style="font-size: 1.15rem; font-weight: 800; color: #FFF;">
+                    <span class="badge"
+                      style="background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.4); padding: 4px 10px; border-radius: 6px;">In
+                      Progress</span>
+                  </div>
+                  <div class="card-subtitle" style="margin-top: 6px;">Campaign Status</div>
+                </div>
+                <div class="card-icon-badge purple">
+                  <i class="fa-solid fa-flag-checkered"></i>
+                </div>
+              </div>
+              <div id="refCardStatusDesc"
+                style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 10px; line-height: 1.4;">
+                Complete 50 referrals &amp; ₦50k volume to unlock ₦5,000 reward.
+              </div>
+            </div>
+
+            <!-- Card 4: Total Rewards Paid -->
+            <div class="card">
+              <div class="card-header">
+                <div>
+                  <div class="card-title" id="refCardRewardsEarned"
+                    style="font-size: 1.5rem; font-weight: 800; color: var(--accent-emerald);">₦0.00</div>
+                  <div class="card-subtitle">Total Rewards Received</div>
+                </div>
+                <div class="card-icon-badge emerald">
+                  <i class="fa-solid fa-gift"></i>
+                </div>
+              </div>
+              <div id="refRewardDateBadge"
+                style="font-size: 0.76rem; color: var(--text-secondary); margin-top: 10px; line-height: 1.4;">
+                Credited directly to wallet upon qualification.
+              </div>
+            </div>
+          </div>
+
+          <!-- Sharing Section: Link, Code & Social Share Buttons -->
+          <div class="card" style="margin-bottom: 24px; position: relative; overflow: hidden;">
+            <div class="card-header"
+              style="border-bottom: 1px solid var(--border-color); padding-bottom: 14px; margin-bottom: 16px;">
+              <div>
+                <h3 class="card-title" style="font-size: 1.1rem; display: flex; align-items: center; gap: 8px;">
+                  <i class="fa-solid fa-share-nodes" style="color: var(--accent-blue-light);"></i> Share Your Personal
+                  Referral Link &amp; Code
+                </h3>
+                <p class="card-subtitle">Anyone who registers using your code or link is tracked to your referral
+                  campaign automatically</p>
+              </div>
+            </div>
+
+            <div
+              style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 20px;">
+              <!-- Referral Code Box -->
+              <div
+                style="background: rgba(13, 21, 45, 0.9); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 14px;">
+                <div
+                  style="font-size: 0.74rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; margin-bottom: 8px;">
+                  Your Unique Referral Code
+                </div>
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+                  <div id="refDisplayCode"
+                    style="font-family: var(--font-mono); font-size: 1.35rem; font-weight: 800; color: #FFF; letter-spacing: 2px;">
+                    STW-Loading...
+                  </div>
+                  <button type="button" class="btn btn-secondary btn-sm" id="btnCopyRefCode"
+                    onclick="copyReferralCode()" style="padding: 8px 14px; gap: 6px;">
+                    <i class="fa-regular fa-copy"></i> <span>Copy Code</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Referral Link Box -->
+              <div
+                style="background: rgba(13, 21, 45, 0.9); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 14px;">
+                <div
+                  style="font-size: 0.74rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; margin-bottom: 8px;">
+                  Your Referral Link
+                </div>
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+                  <input type="text" id="refDisplayLink" readonly value="https://strictwallet.com/?ref=STW"
+                    style="font-size: 0.82rem; font-family: var(--font-mono); background: rgba(0,0,0,0.3); border: 1px solid var(--border-color); padding: 8px 10px; border-radius: var(--radius-sm); color: var(--accent-blue-light); flex: 1 1 auto; min-width: 0; width: 100%;">
+                  <button type="button" class="btn btn-primary btn-sm" id="btnCopyRefLink" onclick="copyReferralLink()"
+                    style="padding: 8px 14px; gap: 6px; white-space: nowrap;">
+                    <i class="fa-regular fa-copy"></i> <span>Copy Link</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Instant Share Buttons -->
+            <div>
+              <div
+                style="font-size: 0.78rem; font-weight: 700; color: var(--text-secondary); margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.05em;">
+                Share Instantly with Friends
+              </div>
+              <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+                <button type="button" class="btn btn-outline btn-sm" onclick="shareReferral('whatsapp')"
+                  style="border-color: #25D366; color: #25D366; gap: 6px;">
+                  <i class="fa-brands fa-whatsapp"></i> Share on WhatsApp
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="shareReferral('telegram')"
+                  style="border-color: #0088cc; color: #0088cc; gap: 6px;">
+                  <i class="fa-brands fa-telegram"></i> Share on Telegram
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="shareReferral('sms')"
+                  style="border-color: #38bdf8; color: #38bdf8; gap: 6px;">
+                  <i class="fa-solid fa-comment-sms"></i> Share via SMS
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="shareReferral('twitter')"
+                  style="border-color: #ffffff; color: #ffffff; gap: 6px;">
+                  <i class="fa-brands fa-x-twitter"></i> Share on X
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Referred Friends Table & Terms Grid -->
+          <div class="referral-details-grid" style="display: grid; grid-template-columns: 2fr 1fr; gap: 20px;">
+            <!-- Referred Friends Table -->
+            <div class="card">
+              <div class="card-header"
+                style="border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 16px;">
+                <div>
+                  <h3 class="card-title" style="font-size: 1.05rem;">Referred Friends &amp; Qualification Progress</h3>
+                  <p class="card-subtitle">Active breakdown of people who registered through your referral</p>
+                </div>
+                <span id="refTableCountBadge" class="badge"
+                  style="background: rgba(37, 99, 235, 0.15); color: #60a5fa; padding: 4px 10px;">0 Friends</span>
+              </div>
+
+              <div class="table-responsive">
+                <table class="table-custom">
+                  <thead>
+                    <tr>
+                      <th>Friend / User</th>
+                      <th>Phone</th>
+                      <th>Date Joined</th>
+                      <th>Qualifying Volume</th>
+                      <th>Status</th>
+                    </tr>
+                  </thead>
+                  <tbody id="refFriendsTableBody">
+                    <tr>
+                      <td colspan="5" style="text-align: center; padding: 28px; color: var(--text-muted);">
+                        Loading referred friends list...
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Terms & Conditions Rules Card -->
+            <div class="card">
+              <div class="card-header"
+                style="border-bottom: 1px solid var(--border-color); padding-bottom: 12px; margin-bottom: 16px;">
+                <div>
+                  <h3 class="card-title" style="font-size: 1.05rem; display: flex; align-items: center; gap: 6px;">
+                    <i class="fa-solid fa-clipboard-check" style="color: var(--accent-emerald);"></i> Program Rules
+                  </h3>
+                  <p class="card-subtitle">Eligibility requirements &amp; conditions</p>
+                </div>
+              </div>
+
+              <ul
+                style="list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; font-size: 0.83rem; color: var(--text-secondary); line-height: 1.5;">
+                <li style="display: flex; gap: 10px; align-items: flex-start;">
+                  <i class="fa-solid fa-circle-check" style="color: var(--accent-blue-light); margin-top: 3px;"></i>
+                  <span><strong>50 Valid Referrals:</strong> Successfully invite at least 50 genuinely new users who
+                    register with your link or code.</span>
+                </li>
+                <li style="display: flex; gap: 10px; align-items: flex-start;">
+                  <i class="fa-solid fa-circle-check" style="color: var(--accent-blue-light); margin-top: 3px;"></i>
+                  <span><strong>₦50,000 Volume:</strong> All 50 referred users must collectively complete at least
+                    ₦50,000 in qualifying transactions.</span>
+                </li>
+                <li style="display: flex; gap: 10px; align-items: flex-start;">
+                  <i class="fa-solid fa-circle-check" style="color: var(--accent-blue-light); margin-top: 3px;"></i>
+                  <span><strong>Qualifying Activity:</strong> Includes wallet funding, airtime recharges, data bundle
+                    subscriptions, and event ticket purchases.</span>
+                </li>
+                <li style="display: flex; gap: 10px; align-items: flex-start;">
+                  <i class="fa-solid fa-circle-check" style="color: var(--accent-emerald); margin-top: 3px;"></i>
+                  <span><strong>Automatic ₦5,000 Credit:</strong> Once both requirements are met, ₦5,000 is
+                    automatically credited directly to your wallet balance.</span>
+                </li>
+                <li style="display: flex; gap: 10px; align-items: flex-start;">
+                  <i class="fa-solid fa-circle-xmark" style="color: var(--accent-red); margin-top: 3px;"></i>
+                  <span><strong>Strict Anti-Fraud:</strong> Self-referrals, duplicate accounts, and artificial
+                    manipulations are automatically blocked and disqualified.</span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
       </main>
 
       <!-- Footer -->
@@ -1242,8 +1722,12 @@
           © 2026 STRICTWALLET. All rights reserved.
         </div>
         <div class="footer-links">
-          <a href="#" onclick="alert('STRICTWALLET Terms & Conditions: Strictly for airtime, data and digital funding. No unauthorized balance manipulation.'); return false;">Terms & Conditions</a>
-          <a href="#" onclick="alert('STRICTWALLET Privacy Policy: User data and security questions are strictly protected with enterprise encryption.'); return false;">Privacy Policy</a>
+          <a href="#"
+            onclick="alert('STRICTWALLET Terms & Conditions: Strictly for airtime, data and digital funding. No unauthorized balance manipulation.'); return false;">Terms
+            & Conditions</a>
+          <a href="#"
+            onclick="alert('STRICTWALLET Privacy Policy: User data and security questions are strictly protected with enterprise encryption.'); return false;">Privacy
+            Policy</a>
           <a href="#" onclick="navigateToView('viewSupport'); return false;">Contact Support</a>
         </div>
       </footer>
@@ -1290,7 +1774,8 @@
         <button class="modal-close-btn" onclick="closeModal('purchaseConfirmModal')">&times;</button>
       </div>
       <div class="modal-body">
-        <div style="background: rgba(0, 0, 0, 0.25); border-radius: var(--radius-md); padding: 18px; margin-bottom: 20px; border: 1px solid var(--border-color);">
+        <div
+          style="background: rgba(0, 0, 0, 0.25); border-radius: var(--radius-md); padding: 18px; margin-bottom: 20px; border: 1px solid var(--border-color);">
           <div style="display: flex; justify-content: space-between; margin-bottom: 10px;">
             <span style="color: var(--text-muted);">Service:</span>
             <strong id="confirmServiceType" style="color: #FFF;">Airtime Top-up</strong>
@@ -1309,9 +1794,11 @@
           </div>
           <div style="display: flex; justify-content: space-between; margin-bottom: 10px;">
             <span style="color: var(--text-muted);">Amount:</span>
-            <strong id="confirmAmount" style="color: var(--accent-emerald); font-family: var(--font-mono); font-size: 1.15rem;">₦1,000.00</strong>
+            <strong id="confirmAmount"
+              style="color: var(--accent-emerald); font-family: var(--font-mono); font-size: 1.15rem;">₦1,000.00</strong>
           </div>
-          <div style="display: flex; justify-content: space-between; border-top: 1px solid var(--border-color); padding-top: 10px;">
+          <div
+            style="display: flex; justify-content: space-between; border-top: 1px solid var(--border-color); padding-top: 10px;">
             <span style="color: var(--text-muted);">Available Wallet Balance:</span>
             <strong id="confirmWalletBalance" style="color: #FFF; font-family: var(--font-mono);">₦5,500.00</strong>
           </div>
@@ -1321,7 +1808,8 @@
           <label class="form-label" for="confirmTxPin" style="color: var(--accent-emerald); font-weight: 700;">
             <i class="fa-solid fa-lock"></i> Enter 4-Digit Transaction PIN
           </label>
-          <input type="password" id="confirmTxPin" maxlength="4" placeholder="••••" style="font-size: 1.3rem; letter-spacing: 0.3em; text-align: center;" required pattern="\d{4}">
+          <input type="password" id="confirmTxPin" maxlength="4" placeholder="••••"
+            style="font-size: 1.3rem; letter-spacing: 0.3em; text-align: center;" required pattern="\d{4}">
         </div>
       </div>
       <div class="modal-footer">
@@ -1422,6 +1910,53 @@
     </div>
   </div>
 
+  <!-- 5B. VIRTUAL ACCOUNT SUSPENSION WARNING MODAL (MANDATORY ACKNOWLEDGEMENT) -->
+  <div id="vaSuspensionModal" class="modal-overlay" style="z-index: 99999;">
+    <div class="modal-box" style="max-width: 520px; border: 1px solid rgba(239, 68, 68, 0.45); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85), 0 0 30px rgba(239, 68, 68, 0.25);">
+      <div class="modal-header" style="background: rgba(239, 68, 68, 0.12); border-bottom: 1px solid rgba(239, 68, 68, 0.3); padding: 16px 20px;">
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <div style="width: 40px; height: 40px; border-radius: 50%; background: rgba(239, 68, 68, 0.2); display: flex; align-items: center; justify-content: center; color: #f87171; font-size: 1.3rem; flex-shrink: 0;">
+            <i class="fa-solid fa-triangle-exclamation"></i>
+          </div>
+          <div>
+            <h3 style="color: #f87171; font-weight: 800; font-size: 1.05rem; margin: 0; letter-spacing: 0.02em; line-height: 1.3;">
+              IMPORTANT NOTICE – VIRTUAL ACCOUNT SUSPENSION
+            </h3>
+          </div>
+        </div>
+      </div>
+      <div class="modal-body" style="padding: 22px 20px; line-height: 1.6; font-size: 0.92rem; color: #E2E8F0;">
+        <p style="margin-bottom: 14px; font-weight: 700; color: #FFF;">Dear Customer,</p>
+
+        <p style="margin-bottom: 14px;">
+          Please be informed that all STRICTWALLET virtual bank accounts linked to your wallet have been temporarily suspended until further notice.
+        </p>
+
+        <div style="background: rgba(239, 68, 68, 0.12); border-left: 4px solid #ef4444; border-radius: 4px; padding: 12px 14px; margin-bottom: 16px;">
+          <p style="color: #fca5a5; font-weight: 800; margin-bottom: 8px; letter-spacing: 0.02em; line-height: 1.45;">
+            DO NOT TRANSFER MONEY TO ANY VIRTUAL ACCOUNT NUMBER PREVIOUSLY ASSIGNED TO YOUR STRICTWALLET ACCOUNT.
+          </p>
+          <p style="color: #f87171; margin: 0; font-size: 0.88rem; font-weight: 600; line-height: 1.45;">
+            Any money transferred to these suspended virtual account numbers will NOT be automatically credited to your STRICTWALLET wallet.
+          </p>
+        </div>
+
+        <p style="margin-bottom: 14px;">
+          To avoid missing funds or unnecessary payment disputes, please do not make transfers to these account numbers until further notice.
+        </p>
+
+        <p style="margin: 0; color: var(--text-muted); font-size: 0.88rem;">
+          We sincerely apologise for the inconvenience and appreciate your understanding.
+        </p>
+      </div>
+      <div class="modal-footer" style="padding: 16px 20px; border-top: 1px solid var(--border-color); background: rgba(13, 21, 45, 0.95); justify-content: center;">
+        <button type="button" class="btn btn-primary" id="btnAcknowledgeVaSuspension" onclick="acknowledgeVaSuspension()" style="width: 100%; min-height: 48px; font-weight: 800; letter-spacing: 0.04em; background: #ef4444; border-color: #ef4444; color: #FFF; justify-content: center; font-size: 0.95rem;">
+          I UNDERSTAND
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- 6. FUND WALLET MODAL (PAYSTACK) -->
   <div id="fundWalletModal" class="modal-overlay">
     <div class="modal-box" style="max-width: 400px;">
@@ -1456,11 +1991,13 @@
         <h3 id="paymentStatusTitle" style="font-size: 1.25rem; font-weight: 700; margin-bottom: 8px; color: #FFF;">
           Verifying Payment...
         </h3>
-        <p id="paymentStatusDesc" style="color: var(--text-muted); font-size: 0.9rem; line-height: 1.5; margin-bottom: 20px;">
+        <p id="paymentStatusDesc"
+          style="color: var(--text-muted); font-size: 0.9rem; line-height: 1.5; margin-bottom: 20px;">
           Please wait while we confirm your transaction with Paystack.
         </p>
 
-        <div id="paymentStatusDetailsCard" style="background: rgba(0, 0, 0, 0.35); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 14px; text-align: left; margin-bottom: 20px; font-size: 0.85rem; display: none;">
+        <div id="paymentStatusDetailsCard"
+          style="background: rgba(0, 0, 0, 0.35); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 14px; text-align: left; margin-bottom: 20px; font-size: 0.85rem; display: none;">
           <div style="display: flex; justify-content: space-between; margin-bottom: 6px;">
             <span style="color: var(--text-muted);">Amount:</span>
             <strong id="psmAmount" style="color: var(--accent-emerald); font-family: var(--font-mono);">₦0.00</strong>
@@ -1476,13 +2013,17 @@
         </div>
 
         <div style="display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;" id="paymentStatusActions">
-          <button type="button" class="btn btn-secondary" id="btnPsmClose" onclick="closePaymentStatusModal()" style="flex: 1; min-width: 100px;">
+          <button type="button" class="btn btn-secondary" id="btnPsmClose" onclick="closePaymentStatusModal()"
+            style="flex: 1; min-width: 100px;">
             Dismiss
           </button>
-          <button type="button" class="btn btn-primary" id="btnPsmRetry" style="display: none; flex: 1; min-width: 120px;" onclick="retryCheckPendingDeposit()">
+          <button type="button" class="btn btn-primary" id="btnPsmRetry"
+            style="display: none; flex: 1; min-width: 120px;" onclick="retryCheckPendingDeposit()">
             <i class="fa-solid fa-rotate-right"></i> Check Again
           </button>
-          <button type="button" class="btn btn-outline" id="btnPsmCancel" style="display: none; flex: 1; min-width: 120px; border-color: rgba(239, 68, 68, 0.4); color: #f87171;" onclick="cancelCurrentPendingDeposit()">
+          <button type="button" class="btn btn-outline" id="btnPsmCancel"
+            style="display: none; flex: 1; min-width: 120px; border-color: rgba(239, 68, 68, 0.4); color: #f87171;"
+            onclick="cancelCurrentPendingDeposit()">
             <i class="fa-solid fa-xmark"></i> Cancel Attempt
           </button>
         </div>
@@ -1495,48 +2036,60 @@
     <div class="modal-box" style="max-width: 480px;">
       <div class="modal-header">
         <div>
-          <h3 class="card-title"><i class="fa-solid fa-building-columns" style="color: var(--accent-emerald);"></i> Withdraw from Main Wallet</h3>
+          <h3 class="card-title"><i class="fa-solid fa-building-columns" style="color: var(--accent-emerald);"></i>
+            Withdraw from Main Wallet</h3>
           <p class="card-subtitle">Transfer funds directly from your main wallet to your Nigerian bank account.</p>
         </div>
         <button class="modal-close-btn" onclick="closeModal('mainWalletWithdrawModal')">&times;</button>
       </div>
       <form id="mainWalletWithdrawForm">
         <div class="modal-body">
-          
+
           <!-- Balance & Applicable Charges Breakdown Banner -->
-          <div style="background: rgba(13, 21, 45, 0.85); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 14px; margin-bottom: 16px;">
+          <div
+            style="background: rgba(13, 21, 45, 0.85); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 14px; margin-bottom: 16px;">
             <div style="display: flex; justify-content: space-between; margin-bottom: 6px;">
               <span style="color: var(--text-muted); font-size: 0.85rem;">Available Main Wallet Balance:</span>
-              <strong id="mainWthAvailableBalanceDisplay" style="color: var(--accent-emerald); font-family: var(--font-mono);">₦0.00</strong>
+              <strong id="mainWthAvailableBalanceDisplay"
+                style="color: var(--accent-emerald); font-family: var(--font-mono);">₦0.00</strong>
             </div>
-            <div style="display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--text-secondary); border-top: 1px solid var(--border-color); padding-top: 6px;">
+            <div
+              style="display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--text-secondary); border-top: 1px solid var(--border-color); padding-top: 6px;">
               <span>Withdrawal Charge:</span>
               <strong style="color: #FFF;">₦20.00</strong>
             </div>
-            <div style="display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--text-secondary); padding-top: 4px;">
+            <div
+              style="display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--text-secondary); padding-top: 4px;">
               <span>Stamp Duty (₦10,000 and above):</span>
               <strong id="mainWthStampDutyDisplay" style="color: #FFF;">₦0.00</strong>
             </div>
-            <div style="display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--text-secondary); border-top: 1px solid var(--border-color); margin-top: 6px; padding-top: 6px;">
+            <div
+              style="display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--text-secondary); border-top: 1px solid var(--border-color); margin-top: 6px; padding-top: 6px;">
               <span style="color: var(--text-muted);">Total Wallet Deduction:</span>
-              <strong id="mainWthTotalDeductionDisplay" style="color: var(--accent-emerald); font-family: var(--font-mono);">₦0.00</strong>
+              <strong id="mainWthTotalDeductionDisplay"
+                style="color: var(--accent-emerald); font-family: var(--font-mono);">₦0.00</strong>
             </div>
-            <div style="display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--text-secondary); border-top: 1px solid var(--border-color); margin-top: 6px; padding-top: 6px;">
+            <div
+              style="display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--text-secondary); border-top: 1px solid var(--border-color); margin-top: 6px; padding-top: 6px;">
               <span style="color: var(--text-muted);">Amount You Will Receive:</span>
-              <strong id="mainWthReceiveAmountDisplay" style="color: #FFF; font-family: var(--font-mono); font-size: 0.95rem;">₦0.00</strong>
+              <strong id="mainWthReceiveAmountDisplay"
+                style="color: #FFF; font-family: var(--font-mono); font-size: 0.95rem;">₦0.00</strong>
             </div>
           </div>
 
           <!-- Amount -->
           <div class="form-group">
             <label class="form-label" for="mainWthAmount">Amount to Withdraw (₦) *</label>
-            <input type="number" id="mainWthAmount" placeholder="e.g. 10000" min="100" required oninput="calculateMainWithdrawalTotal()">
+            <input type="number" id="mainWthAmount" placeholder="e.g. 10000" min="100" required
+              oninput="calculateMainWithdrawalTotal()">
           </div>
 
           <!-- Destination Bank Selection -->
           <div class="form-group">
             <label class="form-label" for="mainWthBankSelect">Destination Bank *</label>
-            <select id="mainWthBankSelect" required onchange="onMainBankSelectionChange()" onclick="if(this.options.length <= 1 || this.value === '') loadMainWalletBanks()" onfocus="if(this.options.length <= 1 || this.value === '') loadMainWalletBanks()">
+            <select id="mainWthBankSelect" required onchange="onMainBankSelectionChange()"
+              onclick="if(this.options.length <= 1 || this.value === '') loadMainWalletBanks()"
+              onfocus="if(this.options.length <= 1 || this.value === '') loadMainWalletBanks()">
               <option value="">-- Choose destination bank --</option>
             </select>
           </div>
@@ -1544,13 +2097,15 @@
           <!-- Account Number -->
           <div class="form-group">
             <label class="form-label" for="mainWthAccountNumber">Bank Account Number (10 digits) *</label>
-            <input type="text" id="mainWthAccountNumber" maxlength="10" placeholder="0123456789" required oninput="onMainAccountNumberInput(this)">
+            <input type="text" id="mainWthAccountNumber" maxlength="10" placeholder="0123456789" required
+              oninput="onMainAccountNumberInput(this)">
           </div>
 
           <!-- Verified Account Name Display -->
           <div class="form-group" id="mainWthAccountNameWrap" style="margin-bottom: 14px;">
             <label class="form-label">Account Name (Auto-Verified)</label>
-            <div id="mainWthAccountNameDisplay" style="padding: 10px 14px; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 0.9rem; font-weight: 700; color: var(--text-muted);">
+            <div id="mainWthAccountNameDisplay"
+              style="padding: 10px 14px; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 0.9rem; font-weight: 700; color: var(--text-muted);">
               Enter 10-digit account number to verify owner name...
             </div>
             <input type="hidden" id="mainWthNameEnquiryRef" value="">
@@ -1559,7 +2114,8 @@
           <!-- Narration -->
           <div class="form-group">
             <label class="form-label" for="mainWthNarration">Narration *</label>
-            <input type="text" id="mainWthNarration" placeholder="e.g. Main wallet withdrawal" required value="Wallet withdrawal">
+            <input type="text" id="mainWthNarration" placeholder="e.g. Main wallet withdrawal" required
+              value="Wallet withdrawal">
           </div>
 
           <!-- 4-Digit Transaction PIN -->
@@ -1567,12 +2123,14 @@
             <label class="form-label" for="mainWthPin" style="color: var(--accent-emerald); font-weight: 700;">
               <i class="fa-solid fa-lock"></i> 4-Digit STRICTWALLET Transaction PIN *
             </label>
-            <input type="password" id="mainWthPin" maxlength="4" placeholder="••••" style="font-size: 1.25rem; letter-spacing: 0.25em; text-align: center;" required pattern="\d{4}">
+            <input type="password" id="mainWthPin" maxlength="4" placeholder="••••"
+              style="font-size: 1.25rem; letter-spacing: 0.25em; text-align: center;" required pattern="\d{4}">
           </div>
 
         </div>
         <div class="modal-footer" style="display: flex; justify-content: space-between;">
-          <button type="button" class="btn btn-secondary" onclick="closeModal('mainWalletWithdrawModal')">Cancel</button>
+          <button type="button" class="btn btn-secondary"
+            onclick="closeModal('mainWalletWithdrawModal')">Cancel</button>
           <button type="submit" class="btn btn-primary" id="btnSubmitMainWithdrawal">
             <i class="fa-solid fa-arrow-up-from-bracket"></i> Confirm Withdrawal
           </button>
@@ -1588,7 +2146,8 @@
     <div class="modal-box" style="max-width: 680px;">
       <div class="modal-header">
         <div>
-          <h3 class="card-title"><i class="fa-solid fa-calendar-plus" style="color: var(--accent-emerald);"></i> Create Event</h3>
+          <h3 class="card-title"><i class="fa-solid fa-calendar-plus" style="color: var(--accent-emerald);"></i> Create
+            Event</h3>
           <p class="card-subtitle">Set up your event, upload banner & ticket artwork, and configure ticket types.</p>
         </div>
         <button class="modal-close-btn" onclick="closeModal('createEventModal')">&times;</button>
@@ -1604,12 +2163,14 @@
 
           <div class="form-group">
             <label class="form-label" for="ceDescription">Event Description / What's the event about? *</label>
-            <textarea id="ceDescription" rows="3" placeholder="Tell attendees what to expect, guest performers, schedule..." required></textarea>
+            <textarea id="ceDescription" rows="3"
+              placeholder="Tell attendees what to expect, guest performers, schedule..." required></textarea>
           </div>
 
           <div class="form-group">
             <label class="form-label" for="ceVenue">Event Venue *</label>
-            <input type="text" id="ceVenue" placeholder="e.g. Landmark Centre, Water Corporation Road, VI, Lagos" required>
+            <input type="text" id="ceVenue" placeholder="e.g. Landmark Centre, Water Corporation Road, VI, Lagos"
+              required>
           </div>
 
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
@@ -1643,9 +2204,11 @@
               </label>
               <input type="file" id="ceBannerFile" accept="image/*" style="font-size: 0.8rem;">
               <input type="hidden" id="ceBannerUrl" value="">
-              <div id="ceBannerStatus" style="font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;">Supports JPG, PNG, WEBP</div>
+              <div id="ceBannerStatus" style="font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;">Supports
+                JPG, PNG, WEBP</div>
               <div id="ceBannerPreviewWrap" style="margin-top: 6px; display: none;">
-                <img id="ceBannerPreview" src="" alt="Banner Preview" style="width: 100%; max-height: 100px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+                <img id="ceBannerPreview" src="" alt="Banner Preview"
+                  style="width: 100%; max-height: 100px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
               </div>
             </div>
 
@@ -1656,9 +2219,11 @@
               </label>
               <input type="file" id="ceDesignFile" accept="image/*" style="font-size: 0.8rem;">
               <input type="hidden" id="ceDesignUrl" value="">
-              <div id="ceDesignStatus" style="font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;">Artwork used as ticket background</div>
+              <div id="ceDesignStatus" style="font-size: 0.75rem; color: var(--text-muted); margin-top: 4px;">Artwork
+                used as ticket background</div>
               <div id="ceDesignPreviewWrap" style="margin-top: 6px; display: none;">
-                <img id="ceDesignPreview" src="" alt="Ticket Artwork Preview" style="width: 100%; max-height: 100px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
+                <img id="ceDesignPreview" src="" alt="Ticket Artwork Preview"
+                  style="width: 100%; max-height: 100px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--border-color);">
               </div>
             </div>
           </div>
@@ -1670,9 +2235,11 @@
                 <label class="form-label" style="margin-bottom: 2px;">
                   <i class="fa-solid fa-tags" style="color: var(--accent-emerald);"></i> Ticket Types / Categories *
                 </label>
-                <div style="font-size: 0.75rem; color: var(--text-muted);">Add Regular, VIP, VVIP, Table for 4, etc.</div>
+                <div style="font-size: 0.75rem; color: var(--text-muted);">Add Regular, VIP, VVIP, Table for 4, etc.
+                </div>
               </div>
-              <button type="button" class="btn btn-secondary btn-sm" id="btnAddTicketTypeRow" onclick="addTicketTypeRow()">
+              <button type="button" class="btn btn-secondary btn-sm" id="btnAddTicketTypeRow"
+                onclick="addTicketTypeRow()">
                 <i class="fa-solid fa-plus"></i> Add Ticket Type
               </button>
             </div>
@@ -1706,7 +2273,7 @@
         <button class="modal-close-btn" onclick="closeModal('eventDetailsModal')">&times;</button>
       </div>
       <div class="modal-body">
-        
+
         <!-- Loading State Indicator -->
         <div id="edLoadingState" style="display: none; text-align: center; padding: 50px 20px;">
           <i class="fa-solid fa-spinner fa-spin fa-2x" style="color: var(--accent-emerald);"></i>
@@ -1716,27 +2283,35 @@
         <!-- Event Content Container -->
         <div id="edContentState">
           <!-- Event Banner Header -->
-          <div id="edBannerWrap" style="width: 100%; height: 200px; border-radius: var(--radius-md); overflow: hidden; margin-bottom: 16px; background: #060B19;">
-            <img id="edBannerImg" src="/Image.png" alt="Event Banner" style="width: 100%; height: 100%; object-fit: cover;">
+          <div id="edBannerWrap"
+            style="width: 100%; height: 200px; border-radius: var(--radius-md); overflow: hidden; margin-bottom: 16px; background: #060B19;">
+            <img id="edBannerImg" src="/Image.png" alt="Event Banner"
+              style="width: 100%; height: 100%; object-fit: cover;">
           </div>
 
-          <h2 id="edTitle" style="font-size: 1.35rem; font-weight: 800; color: #FFF; margin-bottom: 8px;">Event Title</h2>
+          <h2 id="edTitle" style="font-size: 1.35rem; font-weight: 800; color: #FFF; margin-bottom: 8px;">Event Title
+          </h2>
 
           <!-- Event Metadata Badges -->
-          <div style="display: flex; flex-direction: column; gap: 8px; background: rgba(0, 0, 0, 0.25); padding: 14px; border-radius: var(--radius-md); border: 1px solid var(--border-color); margin-bottom: 16px;">
-            <div style="display: flex; align-items: center; gap: 10px; font-size: 0.85rem; color: var(--text-secondary);">
+          <div
+            style="display: flex; flex-direction: column; gap: 8px; background: rgba(0, 0, 0, 0.25); padding: 14px; border-radius: var(--radius-md); border: 1px solid var(--border-color); margin-bottom: 16px;">
+            <div
+              style="display: flex; align-items: center; gap: 10px; font-size: 0.85rem; color: var(--text-secondary);">
               <i class="fa-solid fa-location-dot" style="color: var(--accent-emerald); width: 16px;"></i>
               <strong id="edVenue" style="color: #FFF;">Venue Location</strong>
             </div>
-            <div style="display: flex; align-items: center; gap: 10px; font-size: 0.85rem; color: var(--text-secondary);">
+            <div
+              style="display: flex; align-items: center; gap: 10px; font-size: 0.85rem; color: var(--text-secondary);">
               <i class="fa-solid fa-calendar-day" style="color: var(--accent-emerald); width: 16px;"></i>
               <span id="edDateTime">Date & Time</span>
             </div>
-            <div style="display: flex; align-items: center; gap: 10px; font-size: 0.82rem; color: var(--text-muted);" id="edSalesPeriodRow">
+            <div style="display: flex; align-items: center; gap: 10px; font-size: 0.82rem; color: var(--text-muted);"
+              id="edSalesPeriodRow">
               <i class="fa-solid fa-clock" style="color: var(--accent-blue-light); width: 16px;"></i>
               <span id="edSalesPeriod">Sales period info</span>
             </div>
-            <div style="display: flex; align-items: center; gap: 10px; font-size: 0.82rem; color: var(--text-secondary);">
+            <div
+              style="display: flex; align-items: center; gap: 10px; font-size: 0.82rem; color: var(--text-secondary);">
               <i class="fa-solid fa-user-tie" style="color: var(--accent-purple); width: 16px;"></i>
               <span>Organized by: <strong id="edCreatorName" style="color: #FFF;">Event Creator</strong></span>
             </div>
@@ -1744,16 +2319,23 @@
 
           <!-- Description -->
           <div style="margin-bottom: 20px;">
-            <h4 style="font-size: 0.88rem; color: var(--text-secondary); text-transform: uppercase; margin-bottom: 6px; letter-spacing: 0.05em;">About this Event</h4>
-            <p id="edDescription" style="font-size: 0.9rem; color: #FFF; line-height: 1.5; white-space: pre-line;">Event description details...</p>
+            <h4
+              style="font-size: 0.88rem; color: var(--text-secondary); text-transform: uppercase; margin-bottom: 6px; letter-spacing: 0.05em;">
+              About this Event</h4>
+            <p id="edDescription" style="font-size: 0.9rem; color: #FFF; line-height: 1.5; white-space: pre-line;">Event
+              description details...</p>
           </div>
 
           <!-- Shareable Event Link -->
-          <div style="background: rgba(37, 99, 235, 0.08); border: 1px solid rgba(37, 99, 235, 0.25); border-radius: var(--radius-md); padding: 12px; margin-bottom: 20px; display: flex; align-items: center; justify-content: space-between; gap: 10px;">
-            <div style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.82rem; color: var(--accent-blue-light);" id="edShareLinkText">
+          <div
+            style="background: rgba(37, 99, 235, 0.08); border: 1px solid rgba(37, 99, 235, 0.25); border-radius: var(--radius-md); padding: 12px; margin-bottom: 20px; display: flex; align-items: center; justify-content: space-between; gap: 10px;">
+            <div
+              style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.82rem; color: var(--accent-blue-light);"
+              id="edShareLinkText">
               https://strictwallet.com/event/alvan-night
             </div>
-            <button class="btn btn-outline btn-sm" id="btnCopyShareLink" onclick="copyEventShareLink()" style="padding: 4px 10px; font-size: 0.78rem;">
+            <button class="btn btn-outline btn-sm" id="btnCopyShareLink" onclick="copyEventShareLink()"
+              style="padding: 4px 10px; font-size: 0.78rem;">
               <i class="fa-regular fa-copy"></i> Copy Link
             </button>
           </div>
@@ -1769,23 +2351,29 @@
           </div>
 
           <!-- Ticket Holder Full Name (Optional Field) -->
-          <div class="form-group" style="background: rgba(13, 21, 45, 0.7); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 14px;">
-            <label class="form-label" for="ticketHolderFullName" style="display: flex; justify-content: space-between; align-items: center;">
+          <div class="form-group"
+            style="background: rgba(13, 21, 45, 0.7); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 14px;">
+            <label class="form-label" for="ticketHolderFullName"
+              style="display: flex; justify-content: space-between; align-items: center;">
               <span><i class="fa-solid fa-user-tag"></i> Ticket Holder's Full Name</span>
               <span style="font-size: 0.72rem; color: var(--accent-emerald); font-weight: normal;">(Optional)</span>
             </label>
             <input type="text" id="ticketHolderFullName" placeholder="e.g. John Okoro (If buying for someone else)">
             <div style="font-size: 0.74rem; color: var(--text-muted); margin-top: 4px;">
-              * If left empty, your registered STRICTWALLET account name will automatically be assigned as the ticket holder.
+              * If left empty, your registered STRICTWALLET account name will automatically be assigned as the ticket
+              holder.
             </div>
           </div>
         </div>
 
       </div>
-      <div class="modal-footer" id="edModalFooter" style="display: flex; justify-content: space-between; align-items: center;">
+      <div class="modal-footer" id="edModalFooter"
+        style="display: flex; justify-content: space-between; align-items: center;">
         <div>
           <span style="font-size: 0.75rem; color: var(--text-muted);">Total Price:</span>
-          <div id="edSelectedPriceDisplay" style="font-size: 1.25rem; font-weight: 800; color: var(--accent-emerald); font-family: var(--font-mono);">₦0.00</div>
+          <div id="edSelectedPriceDisplay"
+            style="font-size: 1.25rem; font-weight: 800; color: var(--accent-emerald); font-family: var(--font-mono);">
+            ₦0.00</div>
         </div>
         <button class="btn btn-primary" id="btnProceedTicketPurchase" onclick="initiateTicketPurchase()">
           <i class="fa-solid fa-cart-shopping"></i> Purchase Ticket
@@ -1801,11 +2389,13 @@
         <button class="modal-close-btn" onclick="closeEventNotFoundModal(true)">&times;</button>
       </div>
       <div class="modal-body" style="padding-top: 0; padding-bottom: 24px;">
-        <div style="width: 72px; height: 72px; border-radius: 50%; background: rgba(239, 68, 68, 0.12); border: 2px solid rgba(239, 68, 68, 0.3); display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;">
+        <div
+          style="width: 72px; height: 72px; border-radius: 50%; background: rgba(239, 68, 68, 0.12); border: 2px solid rgba(239, 68, 68, 0.3); display: flex; align-items: center; justify-content: center; margin: 0 auto 16px;">
           <i class="fa-solid fa-calendar-xmark" style="font-size: 2.2rem; color: var(--status-error);"></i>
         </div>
         <h3 style="font-size: 1.3rem; font-weight: 800; color: #FFF; margin-bottom: 10px;">Event Not Found</h3>
-        <p id="eventNotFoundSlugMsg" style="font-size: 0.9rem; color: var(--text-secondary); line-height: 1.5; margin-bottom: 24px;">
+        <p id="eventNotFoundSlugMsg"
+          style="font-size: 0.9rem; color: var(--text-secondary); line-height: 1.5; margin-bottom: 24px;">
           The event you're looking for doesn't exist, has ended, or the link is invalid.
         </p>
         <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;">
@@ -1828,10 +2418,12 @@
         <button class="modal-close-btn" onclick="closeModal('eventPurchasePinModal')">&times;</button>
       </div>
       <div class="modal-body">
-        <div style="background: rgba(0, 0, 0, 0.25); border-radius: var(--radius-md); padding: 16px; margin-bottom: 18px; border: 1px solid var(--border-color);">
+        <div
+          style="background: rgba(0, 0, 0, 0.25); border-radius: var(--radius-md); padding: 16px; margin-bottom: 18px; border: 1px solid var(--border-color);">
           <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
             <span style="color: var(--text-muted); font-size: 0.85rem;">Event:</span>
-            <strong id="purModalEventTitle" style="color: #FFF; font-size: 0.85rem; text-align: right;">Alvan Night 2026</strong>
+            <strong id="purModalEventTitle" style="color: #FFF; font-size: 0.85rem; text-align: right;">Alvan Night
+              2026</strong>
           </div>
           <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
             <span style="color: var(--text-muted); font-size: 0.85rem;">Ticket Type:</span>
@@ -1843,23 +2435,29 @@
           </div>
           <div style="display: flex; justify-content: space-between; margin-bottom: 10px;">
             <span style="color: var(--text-muted); font-size: 0.85rem;">Amount:</span>
-            <strong id="purModalAmount" style="color: var(--accent-emerald); font-family: var(--font-mono); font-size: 1.15rem;">₦10,000.00</strong>
+            <strong id="purModalAmount"
+              style="color: var(--accent-emerald); font-family: var(--font-mono); font-size: 1.15rem;">₦10,000.00</strong>
           </div>
-          <div style="display: flex; justify-content: space-between; border-top: 1px solid var(--border-color); padding-top: 8px;">
+          <div
+            style="display: flex; justify-content: space-between; border-top: 1px solid var(--border-color); padding-top: 8px;">
             <span style="color: var(--text-muted); font-size: 0.8rem;">Available Wallet Balance:</span>
-            <strong id="purModalWalletBalance" style="color: #FFF; font-family: var(--font-mono); font-size: 0.85rem;">₦15,000.00</strong>
+            <strong id="purModalWalletBalance"
+              style="color: #FFF; font-family: var(--font-mono); font-size: 0.85rem;">₦15,000.00</strong>
           </div>
         </div>
 
         <!-- Insufficient Balance Notification & Funding Option -->
-        <div id="purModalInsufficientAlert" style="display: none; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.4); border-radius: var(--radius-md); padding: 14px; margin-bottom: 16px;">
-          <div style="display: flex; align-items: center; gap: 8px; color: var(--status-error); font-weight: 700; font-size: 0.9rem; margin-bottom: 4px;">
+        <div id="purModalInsufficientAlert"
+          style="display: none; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.4); border-radius: var(--radius-md); padding: 14px; margin-bottom: 16px;">
+          <div
+            style="display: flex; align-items: center; gap: 8px; color: var(--status-error); font-weight: 700; font-size: 0.9rem; margin-bottom: 4px;">
             <i class="fa-solid fa-circle-exclamation"></i> Insufficient Wallet Balance
           </div>
           <p id="purModalShortageText" style="font-size: 0.82rem; color: #FFF; margin-bottom: 12px; line-height: 1.45;">
             Your wallet balance is lower than the ticket amount. Please fund your wallet to complete this purchase.
           </p>
-          <button type="button" class="btn btn-primary btn-block btn-sm" id="btnPurModalFundWallet" onclick="openFundWalletFromTicketPurchase()">
+          <button type="button" class="btn btn-primary btn-block btn-sm" id="btnPurModalFundWallet"
+            onclick="openFundWalletFromTicketPurchase()">
             <i class="fa-solid fa-wallet"></i> Fund Wallet to Complete Purchase
           </button>
         </div>
@@ -1868,7 +2466,8 @@
           <label class="form-label" for="eventPurchasePin" style="color: var(--accent-emerald); font-weight: 700;">
             <i class="fa-solid fa-lock"></i> Enter 4-Digit Transaction PIN
           </label>
-          <input type="password" id="eventPurchasePin" maxlength="4" placeholder="••••" style="font-size: 1.3rem; letter-spacing: 0.3em; text-align: center;" required pattern="\d{4}">
+          <input type="password" id="eventPurchasePin" maxlength="4" placeholder="••••"
+            style="font-size: 1.3rem; letter-spacing: 0.3em; text-align: center;" required pattern="\d{4}">
         </div>
       </div>
       <div class="modal-footer" id="purModalFooter">
@@ -1884,7 +2483,8 @@
   <div id="eventReceiptModal" class="modal-overlay">
     <div class="modal-box" style="max-width: 460px;">
       <div class="modal-header">
-        <h3 class="card-title"><i class="fa-solid fa-receipt" style="color: var(--accent-emerald);"></i> Payment Receipt</h3>
+        <h3 class="card-title"><i class="fa-solid fa-receipt" style="color: var(--accent-emerald);"></i> Payment Receipt
+        </h3>
         <button class="modal-close-btn" onclick="closeModal('eventReceiptModal')">&times;</button>
       </div>
       <div class="modal-body" id="eventReceiptBody">
@@ -1910,7 +2510,7 @@
         <button class="modal-close-btn" onclick="closeModal('personalizedTicketModal')">&times;</button>
       </div>
       <div class="modal-body">
-        
+
         <!-- Rendered Ticket Canvas Container -->
         <div class="personalized-ticket-wrap">
           <div class="ticket-canvas-container" id="ticketCanvasContainer">
@@ -1919,7 +2519,8 @@
         </div>
 
         <!-- Ticket Summary Details -->
-        <div style="background: rgba(0,0,0,0.25); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 14px; font-size: 0.85rem;">
+        <div
+          style="background: rgba(0,0,0,0.25); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 14px; font-size: 0.85rem;">
           <div style="display: flex; justify-content: space-between; margin-bottom: 6px;">
             <span style="color: var(--text-muted);">Ticket ID:</span>
             <strong id="ptTicketId" style="color: var(--accent-blue-light); font-family: var(--font-mono);">-</strong>
@@ -1960,7 +2561,7 @@
         <button class="modal-close-btn" onclick="closeModal('attendeesModal')">&times;</button>
       </div>
       <div class="modal-body">
-        
+
         <!-- Revenue Summary Grid -->
         <div class="grid-cards-4" style="margin-bottom: 18px;">
           <div class="card" style="padding: 12px 14px;">
@@ -1969,23 +2570,31 @@
           </div>
           <div class="card" style="padding: 12px 14px;">
             <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">Gross Sales</div>
-            <div style="font-size: 1.3rem; font-weight: 800; color: var(--accent-emerald);" id="attStatGrossSales">₦0.00</div>
+            <div style="font-size: 1.3rem; font-weight: 800; color: var(--accent-emerald);" id="attStatGrossSales">₦0.00
+            </div>
           </div>
           <div class="card" style="padding: 12px 14px;">
-            <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">3% STRICTWALLET Fee</div>
-            <div style="font-size: 1.3rem; font-weight: 800; color: var(--status-warning);" id="attStatCommission">₦0.00</div>
+            <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">3% STRICTWALLET Fee
+            </div>
+            <div style="font-size: 1.3rem; font-weight: 800; color: var(--status-warning);" id="attStatCommission">₦0.00
+            </div>
           </div>
           <div class="card" style="padding: 12px 14px;">
-            <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">Your Net Earnings</div>
-            <div style="font-size: 1.3rem; font-weight: 800; color: var(--accent-blue-light);" id="attStatNetEarnings">₦0.00</div>
+            <div style="font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase;">Your Net Earnings
+            </div>
+            <div style="font-size: 1.3rem; font-weight: 800; color: var(--accent-blue-light);" id="attStatNetEarnings">
+              ₦0.00</div>
           </div>
         </div>
 
         <!-- Controls: Search & Export Buttons -->
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
+        <div
+          style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;">
           <div style="flex: 1; min-width: 220px; position: relative;">
-            <input type="text" id="attSearchInput" placeholder="Search by buyer, holder, ticket ID..." style="padding-left: 36px;" oninput="filterAttendeesTable()">
-            <i class="fa-solid fa-magnifying-glass" style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-muted); font-size: 0.85rem;"></i>
+            <input type="text" id="attSearchInput" placeholder="Search by buyer, holder, ticket ID..."
+              style="padding-left: 36px;" oninput="filterAttendeesTable()">
+            <i class="fa-solid fa-magnifying-glass"
+              style="position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-muted); font-size: 0.85rem;"></i>
           </div>
           <div style="display: flex; gap: 8px;">
             <button class="btn btn-outline btn-sm" onclick="exportAttendeesCSV()">
@@ -2029,13 +2638,14 @@
     <div class="modal-box" style="max-width: 480px;">
       <div class="modal-header">
         <div>
-          <h3 class="card-title"><i class="fa-solid fa-qrcode" style="color: var(--accent-emerald);"></i> Ticket Check-In Scanner</h3>
+          <h3 class="card-title"><i class="fa-solid fa-qrcode" style="color: var(--accent-emerald);"></i> Ticket
+            Check-In Scanner</h3>
           <p class="card-subtitle" id="qrScannerEventTitle">Event: Alvan Night 2026</p>
         </div>
         <button class="modal-close-btn" onclick="closeQrScanner()">&times;</button>
       </div>
       <div class="modal-body">
-        
+
         <!-- Live Camera QR Scanner Frame -->
         <div id="qrReaderContainer" class="qr-scanner-frame">
           <div id="qrReader" style="width: 100%;"></div>
@@ -2046,7 +2656,8 @@
 
         <!-- Manual Token / ID Verification Input -->
         <div style="margin-top: 14px; border-top: 1px solid var(--border-color); padding-top: 14px;">
-          <label class="form-label" for="manualVerifyInput" style="font-size: 0.8rem;">Or Enter Ticket Token / Ticket ID Manually:</label>
+          <label class="form-label" for="manualVerifyInput" style="font-size: 0.8rem;">Or Enter Ticket Token / Ticket ID
+            Manually:</label>
           <div style="display: flex; gap: 8px;">
             <input type="text" id="manualVerifyInput" placeholder="SEC-QR-... or TKT-...">
             <button class="btn btn-primary" onclick="verifyManualTicket()">
@@ -2067,44 +2678,54 @@
     <div class="modal-box" style="max-width: 480px;">
       <div class="modal-header">
         <div>
-          <h3 class="card-title"><i class="fa-solid fa-building-columns" style="color: var(--accent-emerald);"></i> Event Creator Withdrawal</h3>
+          <h3 class="card-title"><i class="fa-solid fa-building-columns" style="color: var(--accent-emerald);"></i>
+            Event Creator Withdrawal</h3>
           <p class="card-subtitle">Transfer your ticket sales earnings directly to your bank account.</p>
         </div>
         <button class="modal-close-btn" onclick="closeModal('eventWithdrawModal')">&times;</button>
       </div>
       <form id="eventWithdrawForm">
         <div class="modal-body">
-          
+
           <!-- Balance & Charge Breakdown Banner -->
-          <div style="background: rgba(13, 21, 45, 0.8); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 14px; margin-bottom: 16px;">
+          <div
+            style="background: rgba(13, 21, 45, 0.8); border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 14px; margin-bottom: 16px;">
             <div style="display: flex; justify-content: space-between; margin-bottom: 6px;">
               <span style="color: var(--text-muted); font-size: 0.85rem;">Available Creator Balance:</span>
-              <strong id="wthAvailableBalanceDisplay" style="color: var(--accent-emerald); font-family: var(--font-mono);">₦0.00</strong>
+              <strong id="wthAvailableBalanceDisplay"
+                style="color: var(--accent-emerald); font-family: var(--font-mono);">₦0.00</strong>
             </div>
-            <div style="display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--text-secondary); border-top: 1px solid var(--border-color); padding-top: 6px;">
+            <div
+              style="display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--text-secondary); border-top: 1px solid var(--border-color); padding-top: 6px;">
               <span>Withdrawal Charge:</span>
               <strong style="color: #FFF;">₦20.00</strong>
             </div>
-            <div style="display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--text-secondary); padding-top: 4px;">
+            <div
+              style="display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--text-secondary); padding-top: 4px;">
               <span>Stamp Duty:</span>
               <strong id="wthStampDutyDisplay" style="color: #FFF;">₦0</strong>
             </div>
-            <div style="display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--text-secondary); border-top: 1px solid var(--border-color); margin-top: 6px; padding-top: 6px;">
+            <div
+              style="display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--text-secondary); border-top: 1px solid var(--border-color); margin-top: 6px; padding-top: 6px;">
               <span style="color: var(--text-muted);">Total Wallet Deduction:</span>
-              <strong id="wthTotalDeductionDisplay" style="color: var(--accent-emerald); font-family: var(--font-mono);">₦0.00</strong>
+              <strong id="wthTotalDeductionDisplay"
+                style="color: var(--accent-emerald); font-family: var(--font-mono);">₦0.00</strong>
             </div>
           </div>
 
           <!-- Amount -->
           <div class="form-group">
             <label class="form-label" for="wthAmount">Amount (₦) *</label>
-            <input type="number" id="wthAmount" placeholder="e.g. 50000" min="100" required oninput="calculateWithdrawalTotal()">
+            <input type="number" id="wthAmount" placeholder="e.g. 50000" min="100" required
+              oninput="calculateWithdrawalTotal()">
           </div>
 
           <!-- Bank Selection (Strowallet Bank Lists API) -->
           <div class="form-group">
             <label class="form-label" for="wthBankSelect">Select Bank *</label>
-            <select id="wthBankSelect" required onchange="onBankSelectionChange()" onclick="if(this.options.length <= 1 || this.value === '') loadStrowalletBanks()" onfocus="if(this.options.length <= 1 || this.value === '') loadStrowalletBanks()">
+            <select id="wthBankSelect" required onchange="onBankSelectionChange()"
+              onclick="if(this.options.length <= 1 || this.value === '') loadStrowalletBanks()"
+              onfocus="if(this.options.length <= 1 || this.value === '') loadStrowalletBanks()">
               <option value="">-- Choose destination bank --</option>
             </select>
           </div>
@@ -2112,13 +2733,15 @@
           <!-- Account Number -->
           <div class="form-group">
             <label class="form-label" for="wthAccountNumber">Account Number (10 digits) *</label>
-            <input type="text" id="wthAccountNumber" maxlength="10" placeholder="0123456789" required oninput="onAccountNumberInput(this)">
+            <input type="text" id="wthAccountNumber" maxlength="10" placeholder="0123456789" required
+              oninput="onAccountNumberInput(this)">
           </div>
 
           <!-- Verified Account Name Display -->
           <div class="form-group" id="wthAccountNameWrap" style="margin-bottom: 14px;">
             <label class="form-label">Account Name (Auto-Verified)</label>
-            <div id="wthAccountNameDisplay" style="padding: 10px 14px; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 0.9rem; font-weight: 700; color: var(--text-muted);">
+            <div id="wthAccountNameDisplay"
+              style="padding: 10px 14px; background: rgba(0, 0, 0, 0.3); border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-size: 0.9rem; font-weight: 700; color: var(--text-muted);">
               Enter 10-digit account number to verify owner name...
             </div>
             <input type="hidden" id="wthNameEnquiryRef" value="">
@@ -2127,7 +2750,8 @@
           <!-- Narration (Exact Provider Terminology) -->
           <div class="form-group">
             <label class="form-label" for="wthNarration">Narration *</label>
-            <input type="text" id="wthNarration" placeholder="e.g. Ticket earnings payout" required value="Ticket sales payout">
+            <input type="text" id="wthNarration" placeholder="e.g. Ticket earnings payout" required
+              value="Ticket sales payout">
           </div>
 
           <!-- Transaction PIN -->
@@ -2135,7 +2759,8 @@
             <label class="form-label" for="wthPin" style="color: var(--accent-emerald); font-weight: 700;">
               <i class="fa-solid fa-lock"></i> 4-Digit STRICTWALLET Transaction PIN *
             </label>
-            <input type="password" id="wthPin" maxlength="4" placeholder="••••" style="font-size: 1.25rem; letter-spacing: 0.25em; text-align: center;" required pattern="\d{4}">
+            <input type="password" id="wthPin" maxlength="4" placeholder="••••"
+              style="font-size: 1.25rem; letter-spacing: 0.25em; text-align: center;" required pattern="\d{4}">
           </div>
 
         </div>
@@ -2166,8 +2791,10 @@
         <!-- Dynamically injected by JS -->
       </div>
       <div class="modal-footer" style="display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
-        <button type="button" class="btn btn-secondary" onclick="closeModal('creatorWithdrawalReceiptModal')">Close</button>
-        <button type="button" class="btn btn-primary" id="btnDownloadCreatorReceiptPdf" onclick="downloadCurrentCreatorReceiptPdf()">
+        <button type="button" class="btn btn-secondary"
+          onclick="closeModal('creatorWithdrawalReceiptModal')">Close</button>
+        <button type="button" class="btn btn-primary" id="btnDownloadCreatorReceiptPdf"
+          onclick="downloadCurrentCreatorReceiptPdf()">
           <i class="fa-solid fa-file-pdf"></i> Download Receipt (PDF)
         </button>
       </div>
@@ -2175,7 +2802,9 @@
   </div>
 
   <!-- Floating WhatsApp Customer Service Button -->
-  <a href="https://wa.me/2349161041419?text=Hello%20STRICTWALLET%20Customer%20Care,%20I%20need%20assistance." target="_blank" rel="noopener noreferrer" class="floating-whatsapp-btn" id="floatingWhatsappBtn" title="Chat on WhatsApp (09161041419)">
+  <a href="https://wa.me/2349161041419?text=Hello%20STRICTWALLET%20Customer%20Care,%20I%20need%20assistance."
+    target="_blank" rel="noopener noreferrer" class="floating-whatsapp-btn" id="floatingWhatsappBtn"
+    title="Chat on WhatsApp (09161041419)">
     <i class="fa-brands fa-whatsapp"></i>
     <span>WhatsApp Support</span>
   </a>
@@ -2186,4 +2815,5 @@
   <!-- Main JavaScript App Logic -->
   <script src="/Script.js"></script>
 </body>
+
 </html>

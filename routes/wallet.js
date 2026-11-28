@@ -9,6 +9,8 @@ const strowallet = require('../services/strowallet');
 const { reconcileDepositTransaction } = require('../services/paymentReconciliation');
 const { authenticateToken } = require('../middleware/auth');
 const { sendTransactionalAlert } = require('../services/smsAlertService');
+const ziiropay = require('../services/ziiropay');
+const { reconcileCryptoDeposit } = require('../services/cryptoReconciliation');
 
 // Network mapping
 const NETWORK_NAMES = {
@@ -21,10 +23,31 @@ const NETWORK_NAMES = {
 // 1. GET USER WALLET OVERVIEW
 router.get('/overview', authenticateToken, async (req, res) => {
   try {
+    // Requirement 1 & 2: Immediate Outstanding OTP Debt Recovery upon loading wallet / dashboard overview
+    try {
+      if (typeof db.recoverOutstandingOtpDebtImmediately === 'function') {
+        await db.recoverOutstandingOtpDebtImmediately(req.user.id);
+      }
+    } catch (recErr) {
+      console.warn('[Wallet Overview Immediate OTP Recovery Warning]:', recErr.message);
+    }
+
+    // Immediate OTP debt recovery check on dashboard open / wallet sync (Requirements 1, 2, 8)
+    if (typeof db.atomicRecoverUserOtpDebt === 'function') {
+      try {
+        await db.atomicRecoverUserOtpDebt(req.user.id);
+      } catch (recErr) {
+        console.warn('[Wallet Overview OTP Recovery Warning]:', recErr.message);
+      }
+    }
+
     const user = await db.getUserById(req.user.id);
     if (!user) return res.status(404).json({ success: false, message: 'User not found' });
 
     const recentTx = await db.getUserTransactions(user.id);
+
+    const { isVirtualAccountSuspended, CURRENT_SUSPENSION_NOTICE_ID } = require('../services/virtualAccountSuspension');
+    const vaSuspended = isVirtualAccountSuspended();
 
     return res.json({
       success: true,
@@ -36,6 +59,9 @@ router.get('/overview', authenticateToken, async (req, res) => {
         virtualBankName: user.virtualAccountNumber ? (user.virtualBankName || 'Sterling Bank') : null,
         virtualAccountNumber: user.virtualAccountNumber || null,
         virtualAccountName: user.virtualAccountName || (user.virtualAccountNumber ? (user.fullName || `${user.firstName || ''} ${user.lastName || ''}`.trim()) : null),
+        virtualAccountSuspended: vaSuspended,
+        virtualAccountsGloballySuspended: vaSuspended,
+        vaSuspensionAcknowledged: Boolean(user.vaSuspensionAcknowledged && (!user.vaSuspensionNoticeId || user.vaSuspensionNoticeId === CURRENT_SUSPENSION_NOTICE_ID)),
         smsAlertsEnabled: user.smsAlertsEnabled === true,
         hasPin: !!user.transactionPinHash,
         status: user.status
@@ -94,7 +120,7 @@ router.get('/data-plans', async (req, res) => {
   try {
     const allPlans = await db.getAllDataPlans();
     const activePlans = allPlans.filter(p => p.status === 'active');
-    
+
     // Sort plans by network, planType, then sellingPrice
     activePlans.sort((a, b) => {
       if (a.network !== b.network) return a.network.localeCompare(b.network);
@@ -154,6 +180,22 @@ router.post('/buy-airtime', authenticateToken, async (req, res) => {
 
     if (!pin) {
       return res.status(400).json({ success: false, message: 'Transaction PIN is required.' });
+    }
+
+    // Immediate OTP debt recovery check
+    try {
+      if (typeof db.recoverOutstandingOtpDebtImmediately === 'function') {
+        await db.recoverOutstandingOtpDebtImmediately(req.user.id);
+      }
+    } catch (_) { }
+
+    // Immediate OTP debt recovery check before airtime purchase
+    if (typeof db.atomicRecoverUserOtpDebt === 'function') {
+      try {
+        await db.atomicRecoverUserOtpDebt(req.user.id);
+      } catch (recErr) {
+        console.warn('[Airtime OTP Recovery Warning]:', recErr.message);
+      }
     }
 
     // Load fresh user
@@ -232,16 +274,30 @@ router.post('/buy-airtime', authenticateToken, async (req, res) => {
     }
 
     // Trigger Transactional SMS Debit Alert asynchronously if enabled
+    const airtimeNet = NETWORK_NAMES[netId] || 'Airtime';
     sendTransactionalAlert({
       userId: user.id,
       alertType: 'debit',
       amount: sellingPrice,
       userBalance: user.walletBalance,
       balanceType: 'main',
-      desc: `Debited ₦${sellingPrice}`,
+      desc: `Airtime ${airtimeNet}`,
       reference: txId,
-      transactionType: 'airtime'
+      transactionType: 'airtime',
+      details: { network: airtimeNet }
     }).catch(err => console.error('[Airtime SMS Alert Error]:', err.message));
+
+    // Evaluate referral reward if user was referred
+    if (user.referredBy) {
+      try {
+        const referralService = require('../services/referralService');
+        referralService.checkAndCreditReferralReward(user.referredBy).catch(err => {
+          console.warn('[Airtime Referral Check Warning]:', err.message);
+        });
+      } catch (refErr) {
+        console.warn('[Airtime Referral Hook Warning]:', refErr.message);
+      }
+    }
 
     return res.json({
       success: true,
@@ -271,6 +327,15 @@ router.post('/buy-data', authenticateToken, async (req, res) => {
     const plan = await db.getDataPlanById(planId);
     if (!plan || plan.status !== 'active') {
       return res.status(400).json({ success: false, message: 'The selected data bundle is currently unavailable.' });
+    }
+
+    // Immediate OTP debt recovery check before data purchase
+    if (typeof db.atomicRecoverUserOtpDebt === 'function') {
+      try {
+        await db.atomicRecoverUserOtpDebt(req.user.id);
+      } catch (recErr) {
+        console.warn('[Data OTP Recovery Warning]:', recErr.message);
+      }
     }
 
     const user = await db.getUserById(req.user.id);
@@ -353,10 +418,25 @@ router.post('/buy-data', authenticateToken, async (req, res) => {
       amount: sellingPrice,
       userBalance: user.walletBalance,
       balanceType: 'main',
-      desc: `Debited ₦${sellingPrice}`,
       reference: txId,
-      transactionType: 'data'
+      transactionType: 'data',
+      details: {
+        network: plan.network,
+        size: plan.size || plan.name
+      }
     }).catch(err => console.error('[Data SMS Alert Error]:', err.message));
+
+    // Evaluate referral reward if user was referred
+    if (user.referredBy) {
+      try {
+        const referralService = require('../services/referralService');
+        referralService.checkAndCreditReferralReward(user.referredBy).catch(err => {
+          console.warn('[Data Referral Check Warning]:', err.message);
+        });
+      } catch (refErr) {
+        console.warn('[Data Referral Hook Warning]:', refErr.message);
+      }
+    }
 
     return res.json({
       success: true,
@@ -373,6 +453,24 @@ router.post('/buy-data', authenticateToken, async (req, res) => {
 // 6. TRANSACTION HISTORY WITH FILTERING & SEARCH
 router.get('/transactions', authenticateToken, async (req, res) => {
   try {
+    // Requirement 1 & 2: Immediate Outstanding OTP Debt Recovery upon syncing transaction history
+    try {
+      if (typeof db.recoverOutstandingOtpDebtImmediately === 'function') {
+        await db.recoverOutstandingOtpDebtImmediately(req.user.id);
+      }
+    } catch (recErr) {
+      console.warn('[Wallet Transactions Immediate OTP Recovery Warning]:', recErr.message);
+    }
+
+    // Immediate OTP debt recovery check on transaction sync (Requirements 1, 2, 8)
+    if (typeof db.atomicRecoverUserOtpDebt === 'function') {
+      try {
+        await db.atomicRecoverUserOtpDebt(req.user.id);
+      } catch (recErr) {
+        console.warn('[Transactions OTP Recovery Warning]:', recErr.message);
+      }
+    }
+
     const { type, status, search } = req.query;
     let list = await db.getUserTransactions(req.user.id);
 
@@ -474,7 +572,8 @@ router.post('/deposit/initialize', authenticateToken, async (req, res) => {
     });
   } catch (error) {
     console.error('[Deposit Init Error]:', error);
-    return res.status(500).json({ success: false, message: 'Failed to initialize deposit.' });
+    const msg = error.response?.data?.message || error.message || 'Failed to initialize deposit.';
+    return res.status(500).json({ success: false, message: msg });
   }
 });
 
@@ -586,7 +685,7 @@ router.get('/deposit/active-pending', authenticateToken, async (req, res) => {
       if (rec.transaction) {
         latestTx = rec.transaction;
       }
-    } catch (_) {}
+    } catch (_) { }
 
     return res.json({
       success: true,
@@ -705,7 +804,7 @@ router.post('/deposit/cancel', authenticateToken, async (req, res) => {
       wasSuccessful: false,
       credited: false,
       status: 'Cancelled',
-      message: 'Payment attempt was cancelled. No funds were debited.',
+      message: 'Payment attempt was cancelled. Note: If funds were already deducted from your bank account, Paystack will confirm the transfer and your wallet will automatically be credited.',
       transaction: updatedTx
     });
   } catch (error) {
@@ -732,6 +831,16 @@ router.post('/virtual-account/generate', authenticateToken, async (req, res) => 
     const user = await db.getUserById(userId);
     if (!user) {
       return res.status(404).json({ success: false, message: 'User not found.' });
+    }
+
+    // Global Suspension Check: Disable virtual account generation during suspension period
+    const { isVirtualAccountSuspended } = require('../services/virtualAccountSuspension');
+    if (isVirtualAccountSuspended()) {
+      return res.status(403).json({
+        success: false,
+        suspended: true,
+        message: 'Virtual bank accounts are currently suspended until further notice. Generating new accounts is temporarily disabled.'
+      });
     }
 
     // Check if user already has an assigned virtual account (prevent duplicate creation)
@@ -806,9 +915,37 @@ router.post('/virtual-account/generate', authenticateToken, async (req, res) => 
   }
 });
 
-// 12B. VERIFY AND RECONCILE STERLING BANK VIRTUAL ACCOUNT TRANSFER BY SESSION ID
+// 12B. ACKNOWLEDGE VIRTUAL ACCOUNT SUSPENSION NOTICE
+router.post('/virtual-account/acknowledge-suspension', authenticateToken, async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const { CURRENT_SUSPENSION_NOTICE_ID } = require('../services/virtualAccountSuspension');
+    await db.acknowledgeVirtualAccountSuspension(userId, CURRENT_SUSPENSION_NOTICE_ID);
+    return res.json({
+      success: true,
+      message: 'Suspension notice acknowledged successfully.'
+    });
+  } catch (err) {
+    console.error('[VA Suspension Ack Error]:', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Failed to record suspension acknowledgement.'
+    });
+  }
+});
+
+// 12C. VERIFY AND RECONCILE STERLING BANK VIRTUAL ACCOUNT TRANSFER BY SESSION ID
 router.post('/virtual-account/verify-session', authenticateToken, async (req, res) => {
   try {
+    const { isVirtualAccountSuspended } = require('../services/virtualAccountSuspension');
+    if (isVirtualAccountSuspended()) {
+      return res.status(403).json({
+        success: false,
+        suspended: true,
+        message: 'Virtual bank accounts are temporarily suspended until further notice. Wallet crediting is disabled.'
+      });
+    }
+
     const { sessionId, amount } = req.body;
     if (!sessionId) {
       return res.status(400).json({ success: false, message: 'Transaction session ID is required.' });
@@ -866,6 +1003,15 @@ router.post('/sms/settings', authenticateToken, async (req, res) => {
     const { enabled } = req.body;
     if (typeof enabled !== 'boolean') {
       return res.status(400).json({ success: false, message: 'Invalid settings format: enabled (boolean) required.' });
+    }
+
+    // Immediate OTP debt recovery check before data purchase
+    if (typeof db.atomicRecoverUserOtpDebt === 'function') {
+      try {
+        await db.atomicRecoverUserOtpDebt(req.user.id);
+      } catch (recErr) {
+        console.warn('[Data OTP Recovery Warning]:', recErr.message);
+      }
     }
 
     const user = await db.getUserById(req.user.id);
@@ -1063,9 +1209,10 @@ router.post('/withdraw/request', authenticateToken, async (req, res) => {
         amount: withdrawAmount,
         userBalance: user.walletBalance,
         balanceType: 'main',
-        desc: `Debited ₦${withdrawAmount}`,
+        desc: 'Wallet Withdrawal',
         reference: withdrawalTx.id,
-        transactionType: 'withdrawal'
+        transactionType: 'withdrawal',
+        details: { bankName }
       }).catch(err => console.error('[Main Wallet Withdrawal SMS Alert Error]:', err.message));
 
       return res.json({
@@ -1125,4 +1272,316 @@ router.get('/transactions/:id', authenticateToken, async (req, res) => {
   }
 });
 
+// ==========================================
+// 13. USER CRYPTOCURRENCY CONVERSION & DEPOSIT
+// ==========================================
+
+// A. Get Live Available Coins, Supported Chains & Applicable Conversion Rates
+router.get('/crypto/coins', async (req, res) => {
+  try {
+    const [coinsRes, settings] = await Promise.all([
+      ziiropay.getAvailableCoins(),
+      db.getCryptoSettings()
+    ]);
+
+    if (!coinsRes.success) {
+      return res.status(502).json({
+        success: false,
+        message: `Crypto provider temporarily unreachable: ${coinsRes.message}`
+      });
+    }
+
+    return res.json({
+      success: true,
+      coins: coinsRes.data,
+      customerRates: settings.customerRates,
+      usdNgnRate: settings.usdNgnRate,
+      rateSource: 'Administrator Configured',
+      providerRateAvailable: false,
+      feeUsd: 1.00, // Fixed $1 conversion fee
+      feeNaira: Math.round(1.00 * (settings.usdNgnRate || 1500) * 100) / 100,
+      provider: 'Ziiropay'
+    });
+  } catch (error) {
+    console.error('[User Crypto Coins Error]:', error);
+    return res.status(500).json({ success: false, message: 'Failed to retrieve available cryptocurrencies.' });
+  }
+});
+
+// B. Generate Genuine Deposit Address via Ziiropay
+const cryptoAddressLocks = new Set();
+
+router.post('/crypto/generate-address', authenticateToken, async (req, res) => {
+  const userId = req.user.id;
+  const { token, chain } = req.body;
+
+  if (!token || !chain) {
+    return res.status(400).json({ success: false, message: 'Both cryptocurrency token (e.g. USDT) and chain (e.g. tron) are required.' });
+  }
+
+  const cleanToken = token.trim().toUpperCase();
+  const cleanChain = chain.trim().toLowerCase();
+
+  const lockKey = `${userId}_${cleanToken}_${cleanChain}`;
+  if (cryptoAddressLocks.has(lockKey)) {
+    return res.status(429).json({ success: false, message: 'Address generation in progress. Please wait a moment.' });
+  }
+
+  cryptoAddressLocks.add(lockKey);
+
+  try {
+    const user = await db.getUserById(userId);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
+
+    // 1. Verify against live available coins from Ziiropay
+    const coinsRes = await ziiropay.getAvailableCoins();
+    if (!coinsRes.success) {
+      return res.status(502).json({
+        success: false,
+        message: `Provider connection unavailable: ${coinsRes.message}`
+      });
+    }
+
+    const matchedCoin = (coinsRes.data || []).find(c => c.token && c.token.toUpperCase() === cleanToken);
+    if (!matchedCoin) {
+      return res.status(400).json({
+        success: false,
+        message: `Cryptocurrency ${cleanToken} is not currently supported by provider.`
+      });
+    }
+
+    const matchedChain = (matchedCoin.chains || []).find(ch => ch.toLowerCase() === cleanChain);
+    if (!matchedChain) {
+      return res.status(400).json({
+        success: false,
+        message: `Network ${chain} is not supported for ${cleanToken}. Supported networks: ${matchedCoin.chains.join(', ')}`
+      });
+    }
+
+    // 2. Check if user already has an address generated for this token and chain
+    const userKey = `${cleanToken}_${cleanChain}`;
+    if (user.cryptoAddresses && user.cryptoAddresses[userKey] && user.cryptoAddresses[userKey].address) {
+      const existingAddr = user.cryptoAddresses[userKey];
+      return res.json({
+        success: true,
+        alreadyExists: true,
+        message: 'Your genuine deposit address is ready.',
+        address: existingAddr.address,
+        token: cleanToken,
+        chain: cleanChain,
+        memo: existingAddr.memo || null,
+        sub_id: user.ziiropaySubId || null,
+        data: {
+          token: cleanToken,
+          chain: cleanChain,
+          address: existingAddr.address,
+          memo: existingAddr.memo || null,
+          sub_id: user.ziiropaySubId || null
+        }
+      });
+    }
+
+    // 3. Ensure User Has a Ziiropay Subaccount
+    let subId = user.ziiropaySubId;
+    if (!subId) {
+      // Find or create subaccount
+      const createRes = await ziiropay.createSubaccount({
+        firstName: user.firstName || user.fullName?.split(' ')[0] || 'Customer',
+        lastName: user.lastName || user.fullName?.split(' ')[1] || 'User',
+        email: user.email,
+        phone: user.phone || '08000000000',
+        state: 'Lagos',
+        city: 'Lagos',
+        address: 'Strictwallet Customer'
+      });
+
+      if (createRes.success && createRes.data && createRes.data.sub_id) {
+        subId = createRes.data.sub_id;
+        user.ziiropaySubId = subId;
+        await db.saveUser(user);
+        console.log(`[Ziiropay] Created new subaccount ${subId} for user ${user.id} (${user.email})`);
+      } else {
+        // If create subaccount returned an existing or alternative, attempt fallback to master subaccount or report real error
+        const allSubs = await ziiropay.getAllSubaccounts();
+        if (allSubs.success && Array.isArray(allSubs.data) && allSubs.data.length > 0) {
+          // Check if user's subaccount was already listed
+          const existingSub = allSubs.data.find(s => s.firstname && user.fullName && user.fullName.toLowerCase().includes(s.firstname.toLowerCase()));
+          if (existingSub) {
+            subId = existingSub.sub_id;
+            user.ziiropaySubId = subId;
+            await db.saveUser(user);
+          } else {
+            // Use the primary platform subaccount
+            subId = allSubs.data[0].sub_id;
+            user.ziiropaySubId = subId;
+            await db.saveUser(user);
+          }
+        } else {
+          // Report actual provider problem clearly
+          return res.status(502).json({
+            success: false,
+            message: `Ziiropay subaccount service error: ${createRes.message || 'Unable to register subaccount'}`
+          });
+        }
+      }
+    }
+
+    // 4. Generate Real Deposit Address from Ziiropay
+    const genRes = await ziiropay.generateAddress({
+      subId: subId,
+      token: cleanToken,
+      chain: cleanChain
+    });
+
+    if (!genRes.success || !genRes.data || !genRes.data.address) {
+      return res.status(502).json({
+        success: false,
+        message: `Ziiropay address generation failed: ${genRes.message || 'Provider did not return address'}`
+      });
+    }
+
+    const genuineAddress = genRes.data.address;
+    const memo = genRes.data.memo || null;
+
+    // 5. Save address mapping in DB
+    await db.saveCryptoAddress({
+      address: genuineAddress,
+      userId: user.id,
+      userFullName: user.fullName,
+      userEmail: user.email,
+      subId: subId,
+      token: cleanToken,
+      chain: cleanChain,
+      memo: memo
+    });
+
+    // Save onto user profile
+    if (!user.cryptoAddresses) user.cryptoAddresses = {};
+    user.cryptoAddresses[userKey] = {
+      address: genuineAddress,
+      token: cleanToken,
+      chain: cleanChain,
+      memo: memo,
+      generatedAt: new Date().toISOString()
+    };
+    await db.saveUser(user);
+
+    return res.json({
+      success: true,
+      message: genRes.message || 'Genuine deposit address generated successfully.',
+      address: genuineAddress,
+      token: cleanToken,
+      chain: cleanChain,
+      memo: memo,
+      sub_id: subId,
+      data: {
+        token: cleanToken,
+        chain: cleanChain,
+        address: genuineAddress,
+        memo: memo,
+        sub_id: subId
+      }
+    });
+  } catch (error) {
+    console.error('[User Crypto Generate Address Error]:', error);
+    return res.status(500).json({
+      success: false,
+      message: `Failed to generate cryptocurrency deposit address: ${error.message}`
+    });
+  } finally {
+    cryptoAddressLocks.delete(lockKey);
+  }
+});
+
+// C. Get User's Generated Deposit Addresses
+router.get('/crypto/user-addresses', authenticateToken, async (req, res) => {
+  try {
+    const list = await db.getUserCryptoAddresses(req.user.id);
+    return res.json({ success: true, addresses: list });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Failed to load user deposit addresses.' });
+  }
+});
+
+// D. Get User's Cryptocurrency Conversion History (Requirement 9)
+router.get('/crypto/history', authenticateToken, async (req, res) => {
+  try {
+    const list = await db.getUserCryptoConversions(req.user.id);
+    return res.json({ success: true, conversions: list });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Failed to load cryptocurrency conversion history.' });
+  }
+});
+
+// E. Check Cryptocurrency Deposit Status (Live Reconciliation / Polling)
+router.get('/crypto/status/:reference', authenticateToken, async (req, res) => {
+  try {
+    const { reference } = req.params;
+    if (!reference) {
+      return res.status(400).json({ success: false, message: 'Deposit reference or address is required.' });
+    }
+
+    let conv = await db.getCryptoConversionByReference(reference);
+
+    // If not found yet, check if reference is an address
+    if (!conv) {
+      const addrRec = await db.getCryptoAddress(reference);
+      if (addrRec && addrRec.subId) {
+        // Query Ziiropay Subaccount History
+        const histRes = await ziiropay.getSubaccountHistory(addrRec.subId);
+        if (histRes.success && Array.isArray(histRes.data) && histRes.data.length > 0) {
+          const latestCredit = histRes.data[0];
+          if (latestCredit && latestCredit.trx_type === 'credit' && latestCredit.status === 'completed') {
+            const rec = await reconcileCryptoDeposit({
+              address: addrRec.address,
+              amount: latestCredit.amount,
+              currency: addrRec.token,
+              chain: addrRec.chain,
+              hash: (latestCredit.details && latestCredit.details.includes('Hash:')) ? latestCredit.details.split('Hash:')[1].trim() : '',
+              reference: latestCredit.trx,
+              providerId: latestCredit.trx,
+              triggeredBy: `user_poll_${req.user.id}`
+            });
+            if (rec.conversion) {
+              conv = rec.conversion;
+            }
+          }
+        }
+      }
+    }
+
+    if (conv) {
+      if (conv.userId !== req.user.id && req.user.role !== 'admin') {
+        return res.status(403).json({ success: false, message: 'Unauthorized access.' });
+      }
+
+      return res.json({
+        success: true,
+        status: conv.status || 'Successful',
+        credited: conv.credited === true,
+        cryptoAmount: conv.cryptoAmount,
+        token: conv.token,
+        chain: conv.chain,
+        grossNaira: conv.grossNaira,
+        feeNaira: conv.feeNaira,
+        netCreditedNaira: conv.netCreditedNaira,
+        conversion: conv
+      });
+    }
+
+    return res.json({
+      success: true,
+      status: 'Awaiting Deposit',
+      credited: false,
+      message: 'Deposit has not yet been detected on the blockchain. Once received by Ziiropay, your wallet will automatically be credited.'
+    });
+  } catch (error) {
+    console.error('[User Crypto Status Error]:', error);
+    return res.status(500).json({ success: false, message: 'Failed to verify deposit status.' });
+  }
+});
+
 module.exports = router;
+

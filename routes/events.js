@@ -636,9 +636,12 @@ router.post('/:id/purchase', authenticateToken, async (req, res) => {
         amount: ticketPrice,
         userBalance: buyer.walletBalance,
         balanceType: 'main',
-        desc: `Debited ₦${ticketPrice}`,
         reference: ticketId,
-        transactionType: 'ticket_purchase'
+        transactionType: 'ticket_purchase',
+        details: {
+          eventTitle: event.title,
+          ticketType: ticketType.name
+        }
       }).catch(err => console.error('[Buyer Ticket SMS Alert Error]:', err.message));
     }
 
@@ -650,9 +653,11 @@ router.post('/:id/purchase', authenticateToken, async (req, res) => {
         amount: creatorEarnings,
         userBalance: updatedCreatorWallet.balance,
         balanceType: 'organizer',
-        desc: `Credited ₦${creatorEarnings}`,
         reference: `CREATOR-${ticketId}`,
-        transactionType: 'creator_credit'
+        transactionType: 'creator_credit',
+        details: {
+          eventTitle: event.title
+        }
       }).catch(err => console.error('[Organizer Ticket SMS Alert Error]:', err.message));
     }
 
@@ -1091,9 +1096,10 @@ router.post('/withdrawals/request', authenticateToken, async (req, res) => {
         amount: withdrawAmount,
         userBalance: wallet.balance,
         balanceType: 'organizer',
-        desc: `Debited ₦${withdrawAmount}`,
+        desc: 'Creator Withdrawal',
         reference: withdrawalRecord.id,
-        transactionType: 'creator_withdrawal'
+        transactionType: 'creator_withdrawal',
+        details: { bankCode }
       }).catch(err => console.error('[Creator Withdrawal SMS Alert Error]:', err.message));
 
       return res.json({
