@@ -307,11 +307,8 @@ async function getReferralStats(referrerId, hostUrl = '') {
   const referralProgressPercent = Math.min(100, Math.round((totalInvited / REQUIRED_REFERRALS) * 100));
   const volumeProgressPercent = Math.min(100, Math.round((totalQualifyingVolume / REQUIRED_VOLUME) * 100));
 
-  // Determine canonical origin for referral link
-  let baseUrl = 'https://strictwallet.com';
-  if (hostUrl) {
-    baseUrl = hostUrl.startsWith('http') ? hostUrl : `https://${hostUrl}`;
-  }
+  // Canonical origin for referral links - official STRICTWALLET custom domain
+  const baseUrl = 'https://www.strictwallet.com.ng';
 
   return {
     referralCode,

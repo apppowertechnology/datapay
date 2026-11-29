@@ -554,6 +554,16 @@ function showAuthScreen(cardId) {
     if (el) el.style.display = id === cardId ? 'block' : 'none';
   });
 
+  // Preserve referral code when switching to register card
+  if (cardId === 'registerCard') {
+    const savedRef = localStorage.getItem('strictwallet_ref');
+    const refInput = document.getElementById('regReferralCode');
+    if (savedRef && refInput && !refInput.value) {
+      refInput.value = savedRef;
+      validateReferralCodeInput(savedRef);
+    }
+  }
+
   // Ensure shared banner is updated on card switch if target exists
   const target = getPendingReturnTarget();
   if (target) {
@@ -666,8 +676,8 @@ function updateUserInterface() {
       displayCode.innerText = State.user.referralCode;
     }
     const displayLink = document.getElementById('refDisplayLink');
-    if (displayLink && (!displayLink.value || displayLink.value.endsWith('=STW'))) {
-      displayLink.value = `${window.location.origin}/?ref=${State.user.referralCode}`;
+    if (displayLink && (!displayLink.value || displayLink.value.includes('strictwallet.com/?ref=STW') || displayLink.value.includes('onrender.com') || displayLink.value.endsWith('=STW'))) {
+      displayLink.value = buildOfficialReferralLink(State.user.referralCode);
     }
   }
 
@@ -7524,15 +7534,32 @@ function getCryptoStatusBadgeHTML(status) {
 // -------------------------------------------------------------
 // REFERRAL REWARD & TRACKING SYSTEM CONTROLLERS
 // -------------------------------------------------------------
+const OFFICIAL_REFERRAL_DOMAIN = 'https://www.strictwallet.com.ng';
+
+/**
+ * Build canonical referral link using the official custom frontend domain
+ */
+function buildOfficialReferralLink(referralCode) {
+  const cleanCode = (referralCode || '').toString().trim().toUpperCase();
+  if (!cleanCode) return OFFICIAL_REFERRAL_DOMAIN;
+  return `${OFFICIAL_REFERRAL_DOMAIN}/?ref=${encodeURIComponent(cleanCode)}`;
+}
+
 let cachedReferralStats = null;
 
 /**
  * Parse and preserve referral query parameter from URL (?ref=CODE or ?referral=CODE)
+ * Supports query params and hash-query params across desktop and mobile browsers
  */
 function checkUrlReferralParam() {
   try {
     const urlParams = new URLSearchParams(window.location.search);
-    const refCode = urlParams.get('ref') || urlParams.get('referral');
+    let refCode = urlParams.get('ref') || urlParams.get('referral');
+    if (!refCode && window.location.hash && window.location.hash.includes('ref=')) {
+      const hashQuery = window.location.hash.substring(window.location.hash.indexOf('?') + 1);
+      const hashParams = new URLSearchParams(hashQuery);
+      refCode = hashParams.get('ref') || hashParams.get('referral');
+    }
     if (refCode) {
       const cleanRef = refCode.trim().toUpperCase();
       localStorage.setItem('strictwallet_ref', cleanRef);
@@ -7598,8 +7625,8 @@ async function loadReferralDashboard(forceRefresh = false) {
     if (displayCode && displayCode.innerText.includes('Loading')) {
       displayCode.innerText = State.user.referralCode;
     }
-    if (displayLink && (!displayLink.value || displayLink.value.endsWith('=STW'))) {
-      displayLink.value = `${window.location.origin}/?ref=${State.user.referralCode}`;
+    if (displayLink) {
+      displayLink.value = buildOfficialReferralLink(State.user.referralCode);
     }
   }
 
@@ -7734,12 +7761,12 @@ function renderReferralDashboardUI(stats) {
     rewardDateBadge.innerHTML = `<span style="color: #10b981;"><i class="fa-solid fa-check"></i> Credited on ${formattedDate}</span>`;
   }
 
-  // 5. Code & Link
+  // 5. Code & Link - strictly enforce official custom domain
   const refCode = stats.referralCode || (State.user && State.user.referralCode) || 'STW';
   const displayCode = document.getElementById('refDisplayCode');
   if (displayCode) displayCode.innerText = refCode;
   const displayLink = document.getElementById('refDisplayLink');
-  const canonicalLink = stats.referralLink || `${window.location.origin}/?ref=${refCode}`;
+  const canonicalLink = buildOfficialReferralLink(refCode);
   if (displayLink) displayLink.value = canonicalLink;
 
   // 6. Table & Badge
@@ -7854,16 +7881,18 @@ function copyReferralCode() {
 }
 
 /**
- * 1-Click Copy Referral Link
+ * 1-Click Copy Referral Link (Guaranteed official custom domain)
  */
 function copyReferralLink() {
+  const codeEl = document.getElementById('refDisplayCode');
+  const code = (State.user && State.user.referralCode) || (codeEl ? codeEl.innerText.trim() : '');
   const linkEl = document.getElementById('refDisplayLink');
-  let link = (linkEl ? linkEl.value : '').trim();
-  if (!link || link.includes('Loading')) {
-    const code = (State.user && State.user.referralCode) || '';
-    if (code) link = `${window.location.origin}/?ref=${code}`;
+  let link = (linkEl ? linkEl.value.trim() : '');
+  if (!link || link.includes('Loading') || link.includes('onrender.com') || link.endsWith('=STW')) {
+    link = buildOfficialReferralLink(code);
+    if (linkEl && link) linkEl.value = link;
   }
-  if (!link) {
+  if (!link || link.endsWith('=') || link.endsWith('=STW')) {
     showToast('Referral link is not ready yet.', 'warning');
     return;
   }
@@ -7877,7 +7906,11 @@ function shareReferral(platform) {
   const codeEl = document.getElementById('refDisplayCode');
   const linkEl = document.getElementById('refDisplayLink');
   const code = (codeEl ? codeEl.innerText.trim() : '') || (State.user && State.user.referralCode) || '';
-  const link = (linkEl ? linkEl.value.trim() : '') || `${window.location.origin}/?ref=${code}`;
+  let link = (linkEl ? linkEl.value.trim() : '');
+  if (!link || link.includes('Loading') || link.includes('onrender.com') || link.endsWith('=STW')) {
+    link = buildOfficialReferralLink(code);
+    if (linkEl && link) linkEl.value = link;
+  }
   
   const text = `Join STRICTWALLET, Nigeria's secure digital wallet for automated funding, cheap airtime, and data bundles! Sign up using my referral link: ${link} or referral code: ${code}`;
 
