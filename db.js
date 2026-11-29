@@ -482,8 +482,15 @@ const db = {
     const userRef = dbRef.child(`users/${userId}`);
 
     // If this is a deposit, query user's outstanding OTP debts in chronological order (oldest first)
+    // NOTE: If OTP billing is temporarily suspended, do not deduct OTP charges from deposits (Requirement 3)
     let outstandingDebts = [];
-    if (options.isDeposit) {
+    let isOtpSuspendedFn;
+    try {
+      isOtpSuspendedFn = require('./services/otpSuspension').isOtpSuspended;
+    } catch (_) {}
+    const otpSuspended = typeof isOtpSuspendedFn === 'function' && isOtpSuspendedFn();
+
+    if (options.isDeposit && !otpSuspended) {
       try {
         const userSnap = await executeWithRetry(() => userRef.once('value'));
         const existingUser = userSnap.val();
@@ -531,7 +538,7 @@ const db = {
       let totalDebtToDeduct = plannedTotalDebtDeduction;
 
       // Fallback for legacy user.otpDebt / user.pendingOtpFee if individual records were not yet created
-      if (totalDebtToDeduct === 0 && options.isDeposit) {
+      if (totalDebtToDeduct === 0 && options.isDeposit && !otpSuspended) {
         const legacyDebt = parseFloat(currentUser.otpDebt || currentUser.pendingOtpFee || (currentUser.otpFeePending ? 20.00 : 0));
         if (legacyDebt > 0) {
           totalDebtToDeduct = Math.min(legacyDebt, numCredit);
@@ -705,6 +712,13 @@ const db = {
    */
   async atomicRecoverUserOtpDebt(userId) {
     if (!userId) return { success: false, recoveredCount: 0, totalDeducted: 0 };
+    let isOtpSuspendedFn;
+    try {
+      isOtpSuspendedFn = require('./services/otpSuspension').isOtpSuspended;
+    } catch (_) {}
+    if (typeof isOtpSuspendedFn === 'function' && isOtpSuspendedFn()) {
+      return { success: true, recoveredCount: 0, totalDeducted: 0, suspended: true };
+    }
     ensureConnected();
 
     // Idempotency lock to prevent concurrent recovery executions for the same user
@@ -2038,6 +2052,13 @@ const db = {
    */
   async recoverOutstandingOtpDebtImmediately(userId) {
     if (!userId) return { recovered: 0 };
+    let isOtpSuspendedFn;
+    try {
+      isOtpSuspendedFn = require('./services/otpSuspension').isOtpSuspended;
+    } catch (_) {}
+    if (typeof isOtpSuspendedFn === 'function' && isOtpSuspendedFn()) {
+      return { recovered: 0, suspended: true };
+    }
     ensureConnected();
 
     return await withImmediateRecoveryLock(userId, async () => {

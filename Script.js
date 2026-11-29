@@ -1747,6 +1747,7 @@ function setupEventListeners() {
         State.token = data.token;
         localStorage.setItem('strictwallet_token', data.token);
         showToast(data.message, 'success');
+        document.getElementById('registerForm')?.reset();
         await initUserSession();
         checkForReturnedPayment();
       }
@@ -1921,18 +1922,33 @@ function setupEventListeners() {
     btn.innerHTML = `<i class="fa-solid fa-check"></i> Verify Security Answer`;
 
     if (ok && data.success) {
-      currentRecoveryToken = data.recoveryToken;
-      const maskedEl = document.getElementById('recOtpMaskedPhone');
-      if (maskedEl) maskedEl.innerText = data.maskedPhone || '';
-      document.getElementById('recoveryVerifyForm').style.display = 'none';
-      document.getElementById('recoveryOtpForm').style.display = 'block';
-      startRecResendCountdown(55);
-      const otpInput = document.getElementById('recOtpInput');
-      if (otpInput) {
-        otpInput.value = '';
-        otpInput.focus();
+      if (data.requiresOtp) {
+        currentRecoveryToken = data.recoveryToken;
+        const maskedEl = document.getElementById('recOtpMaskedPhone');
+        if (maskedEl) maskedEl.innerText = data.maskedPhone || '';
+        document.getElementById('recoveryVerifyForm').style.display = 'none';
+        const recOtpEl = document.getElementById('recoveryOtpForm');
+        if (recOtpEl) {
+          recOtpEl.style.display = 'block';
+          startRecResendCountdown(55);
+          const otpInput = document.getElementById('recOtpInput');
+          if (otpInput) {
+            otpInput.value = '';
+            otpInput.focus();
+          }
+        }
+        showToast(data.message, 'success');
+      } else if (data.resetToken) {
+        recoveryResetToken = data.resetToken;
+        document.getElementById('recoveryVerifyForm').style.display = 'none';
+        const recOtpEl = document.getElementById('recoveryOtpForm');
+        if (recOtpEl) {
+          recOtpEl.style.display = 'none';
+        }
+        document.getElementById('recoveryResetForm').style.display = 'block';
+        document.getElementById('recNewPassword')?.focus();
+        showToast(data.message || 'Security answer verified. Please enter your new password.', 'success');
       }
-      showToast(data.message, 'success');
     } else {
       showToast(data.message || 'Security verification failed.', 'error');
     }
@@ -1997,7 +2013,8 @@ function setupEventListeners() {
   // 3d. BACK TO SECURITY QUESTION
   document.getElementById('recBackToVerifyBtn')?.addEventListener('click', () => {
     clearInterval(recResendInterval);
-    document.getElementById('recoveryOtpForm').style.display = 'none';
+    const recOtpEl = document.getElementById('recoveryOtpForm');
+    if (recOtpEl) recOtpEl.style.display = 'none';
     document.getElementById('recoveryVerifyForm').style.display = 'block';
   });
 
@@ -2037,7 +2054,8 @@ function setupEventListeners() {
       currentRecoveryToken = null;
       recoveryResetToken = null;
       document.getElementById('recoveryResetForm').style.display = 'none';
-      document.getElementById('recoveryOtpForm').style.display = 'none';
+      const recOtpEl = document.getElementById('recoveryOtpForm');
+      if (recOtpEl) recOtpEl.style.display = 'none';
       document.getElementById('recoveryVerifyForm').style.display = 'block';
       showAuthScreen('loginCard');
     } else {

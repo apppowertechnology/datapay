@@ -8,6 +8,7 @@ const { verifyAccount, createSterlingVirtualAccount } = require('../services/str
 const { authenticateToken } = require('../middleware/auth');
 const otpService = require('../services/otpService');
 const referralService = require('../services/referralService');
+const { isOtpSuspended } = require('../services/otpSuspension');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'strictwallet_jwt_secret_production_ready_key_2026_!98#x';
 
@@ -127,6 +128,132 @@ router.post('/register', async (req, res) => {
     const existingPhone = await db.getUserByPhone(cleanPhone);
     if (existingPhone) {
       return res.status(400).json({ success: false, message: 'An account with this phone number already exists.' });
+    }
+
+    // -------------------------------------------------------------
+    // TEMPORARY OTP SUSPENSION: DIRECT REGISTRATION WITHOUT OTP
+    // -------------------------------------------------------------
+    if (isOtpSuspended()) {
+      const salt = await bcrypt.genSalt(10);
+      const passwordHash = await bcrypt.hash(password, salt);
+      const nextOfKinAnswer = nextOfKin.trim().toLowerCase();
+      const finalFullName = `${finalFirstName} ${finalLastName}`.trim();
+
+      const userId = `usr_${uuidv4().replace(/-/g, '').slice(0, 12)}`;
+      const myReferralCode = referralService.generateRandomCode();
+
+      // Zero OTP debt during suspension period (Requirement 3: no ₦20 charge, no debt created)
+      const newUser = {
+        id: userId,
+        firstName: finalFirstName,
+        lastName: finalLastName,
+        fullName: finalFullName,
+        nameDetailsUpdated: true,
+        rawHasSeparateNames: true,
+        email: cleanEmail,
+        phone: cleanPhone,
+        passwordHash,
+        nextOfKin: nextOfKin.trim(),
+        nextOfKinAnswer,
+        transactionPinHash: null,
+        role: 'user',
+        status: 'active',
+        walletBalance: 0.00,
+        totalDeposited: 0.00,
+        totalAirtimeSpent: 0.00,
+        totalDataSpent: 0.00,
+        otpDebt: 0.00,
+        pendingOtpFee: 0.00,
+        otpFeePending: false,
+        otpFeeDeducted: false,
+        referralCode: myReferralCode,
+        referredBy: referrerUser ? referrerUser.id : null,
+        referralCodeUsed: referrerUser ? (referrerUser.referralCode || rawReferralCode) : (rawReferralCode || null),
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      };
+
+      // Save to Firebase Realtime Database
+      await db.saveUser(newUser);
+
+      // Confirm persistent write
+      const verifiedUser = await db.getUserById(newUser.id);
+      if (!verifiedUser || !verifiedUser.id || verifiedUser.email !== cleanEmail) {
+        const dbErr = new Error(`Firebase persistence confirmation failed for user ${newUser.id} (${cleanEmail})`);
+        dbErr.isDbError = true;
+        throw dbErr;
+      }
+
+      // Index referral code in referralCodes
+      try {
+        const dbRef = db.getDbRef ? db.getDbRef() : null;
+        if (dbRef && myReferralCode) {
+          await db.executeWithRetry(() => dbRef.child(`referralCodes/${myReferralCode}`).set(verifiedUser.id));
+        }
+      } catch (codeIndexErr) {
+        console.warn('[Register] Referral code index warning:', codeIndexErr.message);
+      }
+
+      // Record referral & check reward if referred
+      if (referrerUser && referrerUser.id) {
+        try {
+          await referralService.recordNewReferral({
+            referrerId: referrerUser.id,
+            referredUserId: verifiedUser.id,
+            referredUserFullName: verifiedUser.fullName,
+            referredUserPhone: verifiedUser.phone,
+            referredUserEmail: verifiedUser.email,
+            referralCode: referrerUser.referralCode || rawReferralCode,
+            ip: req.ip || req.headers['x-forwarded-for'] || ''
+          });
+          await referralService.checkAndCreditReferralReward(referrerUser.id);
+        } catch (refRecordErr) {
+          console.warn('[Register] Referral record warning:', refRecordErr.message);
+        }
+      }
+
+      // Virtual Account creation (Respects virtual account suspension)
+      const { isVirtualAccountSuspended } = require('../services/virtualAccountSuspension');
+      const isVaSuspended = isVirtualAccountSuspended();
+      if (!verifiedUser.virtualAccountNumber && !isVaSuspended) {
+        try {
+          const vaResult = await createSterlingVirtualAccount({
+            firstName: verifiedUser.firstName,
+            lastName: verifiedUser.lastName,
+            accountName: verifiedUser.fullName,
+            email: verifiedUser.email,
+            phone: verifiedUser.phone
+          });
+          if (vaResult && vaResult.success && vaResult.accountNumber) {
+            verifiedUser.virtualBankName = 'Sterling Bank';
+            verifiedUser.virtualAccountNumber = vaResult.accountNumber;
+            verifiedUser.virtualAccountName = vaResult.accountName || verifiedUser.fullName;
+            verifiedUser.virtualAccountCreatedAt = new Date().toISOString();
+            verifiedUser.virtualAccountProvider = 'strowallet';
+            await db.saveUser(verifiedUser);
+            console.info(`[Auth Register] Sterling Bank virtual account assigned to user ${verifiedUser.id}: ${vaResult.accountNumber}`);
+          }
+        } catch (vaErr) {
+          console.warn('[Auth Register] Strowallet virtual account creation error during signup:', vaErr.message);
+        }
+      }
+
+      // Generate JWT token for immediate auto-login
+      const token = jwt.sign(
+        { id: verifiedUser.id, email: verifiedUser.email, role: verifiedUser.role },
+        JWT_SECRET,
+        { expiresIn: '30d' }
+      );
+
+      const { passwordHash: _, nextOfKinAnswer: __, ...safeUser } = verifiedUser;
+
+      return res.status(201).json({
+        success: true,
+        requiresOtp: false,
+        message: 'Account registered successfully! Welcome to STRICTWALLET.',
+        token,
+        user: stripInternalDebtFields(safeUser)
+      });
     }
 
     // Send 5-digit registration OTP via Strowallet SMS
@@ -524,6 +651,25 @@ router.post('/recover-verify', async (req, res) => {
 
     if (storedAnswer !== providedAnswer) {
       return res.status(400).json({ success: false, message: 'Next of Kin answer does not match our records.' });
+    }
+
+    // -------------------------------------------------------------
+    // TEMPORARY OTP SUSPENSION: DIRECT PASSWORD RESET TOKEN
+    // -------------------------------------------------------------
+    if (isOtpSuspended()) {
+      // Issue final reset token directly (15 mins) - no OTP dispatched or billed
+      const resetToken = jwt.sign(
+        { id: user.id, purpose: 'password_reset' },
+        JWT_SECRET,
+        { expiresIn: '15m' }
+      );
+
+      return res.json({
+        success: true,
+        requiresOtp: false,
+        resetToken,
+        message: 'Security answer verified. You may now set your new password.'
+      });
     }
 
     // Next of Kin verified! Requirement 2: STRICTWALLET generates 5-digit OTP and dispatches via Strowallet
