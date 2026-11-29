@@ -531,6 +531,9 @@
                 <button class="btn btn-secondary" onclick="navigateToView('viewData')">
                   <i class="fa-solid fa-wifi"></i> Data
                 </button>
+                <button class="btn btn-secondary" onclick="navigateToView('viewReferrals')" style="background: rgba(37, 99, 235, 0.2); border: 1px solid rgba(59, 130, 246, 0.4); color: #93c5fd;">
+                  <i class="fa-solid fa-gift"></i> Refer &amp; Earn
+                </button>
               </div>
             </div>
 
@@ -1217,6 +1220,18 @@
                 <label class="form-label">Next of Kin (Recovery Question)</label>
                 <input type="text" id="setNextOfKin" readonly style="opacity: 0.8;">
               </div>
+              <div class="form-group">
+                <label class="form-label" style="display: flex; justify-content: space-between; align-items: center;">
+                  <span>My Referral Code</span>
+                  <a href="#" onclick="navigateToView('viewReferrals'); return false;" style="font-size: 0.76rem; color: var(--accent-blue-light); text-decoration: none;">View Referral Program <i class="fa-solid fa-arrow-right"></i></a>
+                </label>
+                <div style="display: flex; gap: 8px;">
+                  <input type="text" id="setReferralCode" readonly style="font-family: var(--font-mono); letter-spacing: 1.5px; font-weight: 700; color: var(--accent-emerald); opacity: 0.95;">
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="copyReferralCode()" title="Copy Referral Code">
+                    <i class="fa-regular fa-copy"></i>
+                  </button>
+                </div>
+              </div>
 
               <!-- Action Button for Eligible Old Users -->
               <div id="settingsUpdateDetailsAction"
@@ -1451,7 +1466,7 @@
                   transactions, receive a ₦5,000 reward credited directly to your wallet.
                 </p>
               </div>
-              <button type="button" class="btn btn-outline btn-sm" onclick="loadReferralDashboard(true)">
+              <button type="button" class="btn btn-outline btn-sm" id="refRefreshBtn" onclick="loadReferralDashboard(true)">
                 <i class="fa-solid fa-rotate"></i> Refresh Referral Stats
               </button>
             </div>
@@ -1613,7 +1628,7 @@
                 style="font-size: 0.78rem; font-weight: 700; color: var(--text-secondary); margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.05em;">
                 Share Instantly with Friends
               </div>
-              <div style="display: flex; flex-wrap: wrap; gap: 10px;">
+              <div class="referral-share-buttons">
                 <button type="button" class="btn btn-outline btn-sm" onclick="shareReferral('whatsapp')"
                   style="border-color: #25D366; color: #25D366; gap: 6px;">
                   <i class="fa-brands fa-whatsapp"></i> Share on WhatsApp
@@ -1629,6 +1644,10 @@
                 <button type="button" class="btn btn-outline btn-sm" onclick="shareReferral('twitter')"
                   style="border-color: #ffffff; color: #ffffff; gap: 6px;">
                   <i class="fa-brands fa-x-twitter"></i> Share on X
+                </button>
+                <button type="button" class="btn btn-outline btn-sm" onclick="shareReferral('native')"
+                  style="border-color: var(--accent-blue-light); color: var(--accent-blue-light); gap: 6px;">
+                  <i class="fa-solid fa-share-nodes"></i> Share via App...
                 </button>
               </div>
             </div>
@@ -1751,6 +1770,10 @@
       <button class="mobile-nav-btn" data-view="viewTransactions">
         <i class="fa-solid fa-list-check"></i>
         <span>History</span>
+      </button>
+      <button class="mobile-nav-btn" data-view="viewReferrals">
+        <i class="fa-solid fa-gift"></i>
+        <span>Refer</span>
       </button>
       <button class="mobile-nav-btn" data-view="viewEvents">
         <i class="fa-solid fa-calendar-days"></i>

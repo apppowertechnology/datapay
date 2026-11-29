@@ -130,7 +130,12 @@ video {
 }
 
 /* Flexbox and Grid Child Overflow Protection */
-.card, .content-body, .main-wrapper, .view-section, .table-responsive, .table-container {
+.card,
+.content-body,
+.main-wrapper,
+.view-section,
+.table-responsive,
+.table-container {
   min-width: 0;
 }
 
@@ -176,8 +181,10 @@ textarea {
   color: #FFF;
   border-radius: var(--radius-md);
   padding: 12px 16px;
-  font-size: 16px; /* 16px minimum prevents iOS Safari auto-zoom on focus */
-  min-height: 46px; /* Touch target accessibility */
+  font-size: 16px;
+  /* 16px minimum prevents iOS Safari auto-zoom on focus */
+  min-height: 46px;
+  /* Touch target accessibility */
   transition: var(--transition);
   width: 100%;
   max-width: 100%;
@@ -3350,6 +3357,7 @@ div[style*="grid-template-columns: 1fr 1fr;"] {
 }
 
 @media (max-width: 768px) {
+
   .public-grid-2,
   .public-grid-3 {
     grid-template-columns: 1fr;
@@ -4111,5 +4119,45 @@ code {
   100% {
     transform: scale(0.9);
     opacity: 0.7;
+  }
+}
+
+/* ==========================================================================
+   STRICTWALLET REFERRAL PROGRAM RESPONSIVE STYLES
+   ========================================================================== */
+.referral-details-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 20px;
+}
+
+@media (max-width: 992px) {
+  .referral-details-grid {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+.referral-dashboard-banner {
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.referral-dashboard-banner:hover {
+  border-color: rgba(37, 99, 235, 0.6) !important;
+  transform: translateY(-2px);
+  box-shadow: 0 8px 24px rgba(37, 99, 235, 0.15);
+}
+
+.referral-share-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+@media (max-width: 600px) {
+  .referral-share-buttons button {
+    flex: 1 1 calc(50% - 6px);
+    justify-content: center;
+    padding: 8px 10px;
+    font-size: 0.8rem;
   }
 }

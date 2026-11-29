@@ -655,6 +655,22 @@ function updateUserInterface() {
   document.getElementById('setPhone').value = State.user.phone;
   document.getElementById('setNextOfKin').value = State.user.nextOfKin || 'N/A';
 
+  // Referral code in settings & dashboard views
+  const setRefCodeEl = document.getElementById('setReferralCode');
+  if (setRefCodeEl) {
+    setRefCodeEl.value = State.user.referralCode || 'N/A';
+  }
+  if (State.user.referralCode) {
+    const displayCode = document.getElementById('refDisplayCode');
+    if (displayCode && displayCode.innerText.includes('Loading')) {
+      displayCode.innerText = State.user.referralCode;
+    }
+    const displayLink = document.getElementById('refDisplayLink');
+    if (displayLink && (!displayLink.value || displayLink.value.endsWith('=STW'))) {
+      displayLink.value = `${window.location.origin}/?ref=${State.user.referralCode}`;
+    }
+  }
+
   // Toggle PIN current password requirement
   const currentPinGroup = document.getElementById('currentPinGroup');
   if (currentPinGroup) {
@@ -7573,6 +7589,24 @@ async function validateReferralCodeInput(code) {
 async function loadReferralDashboard(forceRefresh = false) {
   const bannerEl = document.getElementById('referralStatusBanner');
   const tableBody = document.getElementById('refFriendsTableBody');
+  const refreshBtn = document.getElementById('refRefreshBtn');
+
+  // Immediately populate code & link from State.user if available to avoid waiting for network
+  if (State.user && State.user.referralCode) {
+    const displayCode = document.getElementById('refDisplayCode');
+    const displayLink = document.getElementById('refDisplayLink');
+    if (displayCode && displayCode.innerText.includes('Loading')) {
+      displayCode.innerText = State.user.referralCode;
+    }
+    if (displayLink && (!displayLink.value || displayLink.value.endsWith('=STW'))) {
+      displayLink.value = `${window.location.origin}/?ref=${State.user.referralCode}`;
+    }
+  }
+
+  if (refreshBtn) {
+    refreshBtn.disabled = true;
+    refreshBtn.innerHTML = `<i class="fa-solid fa-rotate fa-spin"></i> Refreshing...`;
+  }
   
   if (!forceRefresh && cachedReferralStats) {
     renderReferralDashboardUI(cachedReferralStats);
@@ -7584,7 +7618,12 @@ async function loadReferralDashboard(forceRefresh = false) {
       if (bannerEl) {
         bannerEl.style.display = 'block';
         bannerEl.className = 'auth-shared-banner';
-        bannerEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> ${escapeHTML(data?.message || 'Could not load referral data. Please try again.')}`;
+        bannerEl.innerHTML = `
+          <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+            <div><i class="fa-solid fa-triangle-exclamation"></i> ${escapeHTML(data?.message || 'Could not load referral data. Please try again.')}</div>
+            <button type="button" class="btn btn-outline btn-sm" onclick="loadReferralDashboard(true)" style="border-color: #fca5a5; color: #fff;">Retry</button>
+          </div>
+        `;
       }
       return;
     }
@@ -7594,7 +7633,20 @@ async function loadReferralDashboard(forceRefresh = false) {
   } catch (err) {
     console.error('[Referral Dashboard Error]:', err);
     if (tableBody) {
-      tableBody.innerHTML = `<tr><td colspan="5" style="text-align: center; padding: 24px; color: #f87171;">Failed to load referral stats: ${escapeHTML(err.message)}</td></tr>`;
+      tableBody.innerHTML = `
+        <tr>
+          <td colspan="5" style="text-align: center; padding: 24px; color: #f87171;">
+            Failed to load referral stats: ${escapeHTML(err.message)}
+            <br>
+            <button type="button" class="btn btn-outline btn-sm" onclick="loadReferralDashboard(true)" style="margin-top: 10px;">Retry</button>
+          </td>
+        </tr>
+      `;
+    }
+  } finally {
+    if (refreshBtn) {
+      refreshBtn.disabled = false;
+      refreshBtn.innerHTML = `<i class="fa-solid fa-rotate"></i> Refresh Referral Stats`;
     }
   }
 }
@@ -7683,10 +7735,12 @@ function renderReferralDashboardUI(stats) {
   }
 
   // 5. Code & Link
+  const refCode = stats.referralCode || (State.user && State.user.referralCode) || 'STW';
   const displayCode = document.getElementById('refDisplayCode');
-  if (displayCode) displayCode.innerText = stats.referralCode || 'STW';
+  if (displayCode) displayCode.innerText = refCode;
   const displayLink = document.getElementById('refDisplayLink');
-  if (displayLink) displayLink.value = stats.referralLink || `${window.location.origin}/?ref=${stats.referralCode || ''}`;
+  const canonicalLink = stats.referralLink || `${window.location.origin}/?ref=${refCode}`;
+  if (displayLink) displayLink.value = canonicalLink;
 
   // 6. Table & Badge
   const badge = document.getElementById('refTableCountBadge');
@@ -7735,20 +7789,68 @@ function renderReferralDashboardUI(stats) {
 }
 
 /**
+ * Robust Cross-Platform Clipboard Copy Helper with ExecCommand Fallback
+ */
+function copyToClipboard(text, successMessage, buttonId, defaultHtml) {
+  if (!text) return;
+  const onDone = () => {
+    showToast(successMessage, 'success');
+    if (buttonId && defaultHtml) {
+      const btn = document.getElementById(buttonId);
+      if (btn) {
+        btn.innerHTML = `<i class="fa-solid fa-check"></i> <span>Copied!</span>`;
+        setTimeout(() => {
+          btn.innerHTML = defaultHtml;
+        }, 2000);
+      }
+    }
+  };
+
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(onDone).catch(() => {
+      fallbackCopyText(text, onDone);
+    });
+  } else {
+    fallbackCopyText(text, onDone);
+  }
+}
+
+function fallbackCopyText(text, onDone) {
+  try {
+    const textArea = document.createElement('textarea');
+    textArea.value = text;
+    textArea.style.position = 'fixed';
+    textArea.style.left = '-9999px';
+    textArea.style.top = '0';
+    document.body.appendChild(textArea);
+    textArea.focus();
+    textArea.select();
+    const successful = document.execCommand('copy');
+    document.body.removeChild(textArea);
+    if (successful && typeof onDone === 'function') {
+      onDone();
+    } else {
+      showToast(text, 'info');
+    }
+  } catch (err) {
+    showToast(text, 'info');
+  }
+}
+
+/**
  * 1-Click Copy Referral Code
  */
 function copyReferralCode() {
   const codeEl = document.getElementById('refDisplayCode');
-  const code = (codeEl ? codeEl.innerText : '').trim();
+  let code = (codeEl ? codeEl.innerText : '').trim();
   if (!code || code.includes('Loading')) {
+    code = (State.user && State.user.referralCode) ? State.user.referralCode : '';
+  }
+  if (!code) {
     showToast('Referral code is not ready yet.', 'warning');
     return;
   }
-  navigator.clipboard.writeText(code).then(() => {
-    showToast(`Referral code ${code} copied to clipboard!`, 'success');
-  }).catch(() => {
-    showToast(`Referral code: ${code}`, 'info');
-  });
+  copyToClipboard(code, `Referral code ${code} copied to clipboard!`, 'btnCopyRefCode', '<i class="fa-regular fa-copy"></i> <span>Copy Code</span>');
 }
 
 /**
@@ -7756,28 +7858,43 @@ function copyReferralCode() {
  */
 function copyReferralLink() {
   const linkEl = document.getElementById('refDisplayLink');
-  const link = (linkEl ? linkEl.value : '').trim();
+  let link = (linkEl ? linkEl.value : '').trim();
+  if (!link || link.includes('Loading')) {
+    const code = (State.user && State.user.referralCode) || '';
+    if (code) link = `${window.location.origin}/?ref=${code}`;
+  }
   if (!link) {
     showToast('Referral link is not ready yet.', 'warning');
     return;
   }
-  navigator.clipboard.writeText(link).then(() => {
-    showToast('Referral link copied to clipboard!', 'success');
-  }).catch(() => {
-    showToast(`Referral link: ${link}`, 'info');
-  });
+  copyToClipboard(link, 'Referral link copied to clipboard!', 'btnCopyRefLink', '<i class="fa-regular fa-copy"></i> <span>Copy Link</span>');
 }
 
 /**
- * Instant Share on Social Media / Messaging Apps
+ * Instant Share on Social Media / Messaging Apps / Native Share Sheet
  */
 function shareReferral(platform) {
   const codeEl = document.getElementById('refDisplayCode');
   const linkEl = document.getElementById('refDisplayLink');
-  const code = codeEl ? codeEl.innerText.trim() : '';
-  const link = linkEl ? linkEl.value.trim() : `${window.location.origin}/?ref=${code}`;
+  const code = (codeEl ? codeEl.innerText.trim() : '') || (State.user && State.user.referralCode) || '';
+  const link = (linkEl ? linkEl.value.trim() : '') || `${window.location.origin}/?ref=${code}`;
   
   const text = `Join STRICTWALLET, Nigeria's secure digital wallet for automated funding, cheap airtime, and data bundles! Sign up using my referral link: ${link} or referral code: ${code}`;
+
+  if (platform === 'native') {
+    if (navigator.share) {
+      navigator.share({
+        title: 'Join STRICTWALLET',
+        text: text,
+        url: link
+      }).catch(() => {});
+      return;
+    } else {
+      // Fallback on browsers without Web Share API: copy link directly
+      copyToClipboard(link, 'Referral link copied to clipboard!');
+      return;
+    }
+  }
 
   let shareUrl = '';
   if (platform === 'whatsapp') {
